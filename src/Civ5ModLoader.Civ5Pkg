@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Civ5Package>
+  <GUID>{A1540920-D508-4871-8A75-A6EF0A116128}</GUID>
+  <Version>1</Version><Priority>251</Priority>
+  <PTags><Tag>Version</Tag></PTags>
+  <Name><Value language="en_US">Civ5 Mod Loader</Value></Name>
+  <Description><Value language="en_US">Local module manager for the main menu.</Value></Description>
+  <UISkin name="Expansion2Primary" set="Expansion2" platform="Common">
+    <Skin><Directory>UI</Directory></Skin>
+  </UISkin>
+</Civ5Package>

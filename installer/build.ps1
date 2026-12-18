@@ -1,0 +1,64 @@
+param([Parameter(Mandatory=$true)][string]$Game,[switch]$Test)
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+$project=Split-Path $PSScriptRoot
+$out="$project\out\installer"
+[void][IO.Directory]::CreateDirectory($out)
+$fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
+$channel=Get-Content .\channel.json -Raw -Encoding UTF8|ConvertFrom-Json
+if($channel.version -cnotmatch '^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$'){throw 'Invalid channel version'}
+if($channel.repository -or $channel.publicKey){
+ if($channel.repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$'){throw 'Invalid repository'}
+ $pk=[Convert]::FromBase64String($channel.publicKey)
+ if($pk.Length -ne 72 -or [Text.Encoding]::ASCII.GetString($pk,0,4) -cne 'ECS1'){throw 'Invalid signing key'}
+ $key=[Security.Cryptography.CngKey]::Import($pk,[Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
+ $key.Dispose()
+}else{Write-Warning 'No GitHub channel configured. Offline build.'}
+$code='static class Channel { public const string Version="'+$channel.version+'", Repo="'+$channel.repository+'", Public="'+$channel.publicKey+'"; }'
+[IO.File]::WriteAllText("$out\Channel.cs",$code)
+$manifest=[IO.File]::ReadAllText("$PSScriptRoot\manifest.xml").Replace('@VERSION@',$channel.version)
+[IO.File]::WriteAllText("$out\setup.manifest",$manifest)
+$worker="$out\C5MLUpdate.exe"
+& "$fx\csc.exe" /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll "/out:$worker" Update.cs "$out\Channel.cs"
+if($LASTEXITCODE){throw 'Update worker compilation failed'}
+& "$project\src\Compile.ps1" -Worker $worker
+node .\payload.cjs $out
+if($LASTEXITCODE){throw 'Package generation failed'}
+$fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
+$flags=@('/nologo','/optimize+','/platform:anycpu','/codepage:65001','/warnaserror+',
+ '/resource:Setup.xaml,setup','/r:System.Xaml.dll','/r:System.Windows.Forms.dll',
+ "/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\WindowsBase.dll",
+ "$project\src\ScreenEdits.cs",'Engine.cs','Install.cs','Setup.cs','Handoff.cs',"$out\Channel.cs","$out\Payload.cs")
+# Render the same emblem as the installer header to a PNG-compressed Windows icon.
+Add-Type -AssemblyName PresentationFramework
+$window=[Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText("$PSScriptRoot\Setup.xaml"))
+$mark=$window.FindName('Mark')
+$mark.Measure([Windows.Size]::new(60,62))
+$mark.Arrange([Windows.Rect]::new(2,1,60,62))
+$bmp=[Windows.Media.Imaging.RenderTargetBitmap]::new(256,256,384,384,[Windows.Media.PixelFormats]::Pbgra32)
+$bmp.Render($mark)
+$png=[Windows.Media.Imaging.PngBitmapEncoder]::new()
+$png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+$stream=[IO.MemoryStream]::new()
+$png.Save($stream)
+$writer=[IO.BinaryWriter]::new([IO.File]::Create("$out\Setup.ico"))
+try{
+ $writer.Write([byte[]](0,0,1,0,1,0,0,0,0,0,1,0,32,0))
+ $writer.Write([int]$stream.Length)
+ $writer.Write([int]22)
+ $writer.Write($stream.ToArray())
+}finally{$writer.Dispose();$stream.Dispose()}
+$exe="$out\Civ5ModLoaderSetup.exe"
+& "$fx\csc.exe" /target:winexe "/win32manifest:$out\setup.manifest" "/win32icon:$out\Setup.ico" "/out:$exe" @flags
+if($LASTEXITCODE){throw 'Installer compilation failed'}
+$hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+[IO.File]::WriteAllText("$exe.sha256","$hash  Civ5ModLoaderSetup.exe"+[Environment]::NewLine,[Text.Encoding]::ASCII)
+Write-Output "$exe $hash"
+if($Test){
+ & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs"
+ if($LASTEXITCODE){throw 'Tests compilation failed'}
+ & "$out\Tests.exe" $Game $out
+ if($LASTEXITCODE){throw 'Tests failed'}
+ & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$project\tests\TestHelper.ps1" -Game $Game
+ if($LASTEXITCODE){throw 'Lua integration failed'}
+}

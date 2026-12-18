@@ -1,0 +1,37 @@
+// Verified anchors and loader-owned insertions only. Read the actual UI at install time.
+static partial class Engine {
+static string Changes(string name,string s){switch(name){
+case "LoadMenu.lua":
+s=Edit(s,"n\n\t\t",100,"69D6C04C5BF77B5668EA8F4BC5D9165E5E3C380F1E44D8647D39C8A6E35DF054",33,28,"cmlHost");
+break;
+case "JoiningRoom.lua":
+s=Edit(s,"Para",100,"218A3772E4F004CE658190755E73D747BD3973A1E94601E29C90BCEF2074D138",33,0,"cmlDispatch(\"cancel\")\n    ");
+s=Edit(s,");\n\t",100,"8DBDDAC999B02262BE15F03CF02F059416F7DB8CF53C21E99A0A97919CAC3394",33,0,"cmlDispatch(\"cancel\")\n    ");
+s=Edit(s,"te( ",100,"478261CF816B383E691E59C95903F481FE1D0F2CD6F2276714306D111133DC1E",33,0,"cmlDispatch(\"cancel\")\n    ");
+s=Edit(s," );\n",100,"5A22EFD152235C1D304B362208E0EC48E64558A31CEB609B8BCD48A570765BD3",33,0,"cmlDispatch(\"cancel\")\n    ");
+s=Edit(s,"\" ) ",100,"9536CEF95C9158C074A5C30E48E6817BA08FB5B2E79C35F5E6DFCD23D0E98FCB",33,0,"cmlDispatch(\"cancel\")\n    ");
+break;
+case "MPGameSetupScreen.lua":
+s=Edit(s,"\t\t\t\n",100,"6D834A571A88361BB2B4A2D893AAE61B41EE573EA9F0E8718BAD3AB41ED97A84",33,28,"cmlHost");
+break;
+case "MultiplayerSelect.lua":
+s=Edit(s,"ivat",100,"40B5DE91662497FF01F6A7E3FEBE2F6D80B65B62918B40E99347CD16E53CD0E0",33,0,"                cmlDispatch(\"leave\")\n");
+break;
+case "StagingRoom.lua":
+s=Edit(s,"----",100,"3718C6D05638DE396F802D5B515F85AB34E306DA47783137192AC82FCD154674",33,0,"    cmlDispatch(\"leave\")\n");
+s=Edit(s,"----",100,"5A161FEFC025A66FC4C956C1EF44F652149C7F839AA9D09BAA45C60B1C7AC189",33,0,"\n");
+s=Edit(s,"_bIs",100,"E441CB38A58E4DD2927D8FA49DBE32F0AECA55BA7B1D6F53736337E814E595B6",33,0,"    cmlDispatch(\"refresh\",Controls.C5MLLobbyActions,m_SlotInstances,GetPlayerIDBySelectionIndex)\n\n");
+s=Edit(s,"tton",100,"557232D466DD8DFA4198F2701DC282AA9602FB18CC50BC6056F387423D4C1953",33,0,"\n        cmlDispatch(\"slot\",slotInstance,playerID)\n");
+s=Edit(s," isH",100,"6AC16CECC645561E40C33D889F10763B27E5FF59A2731B435016554F200993F0",33,0,"cmlDispatch(\"reset\")\n    cmlDispatch(\"leave\")\n    ");
+s=Edit(s,"nHos",100,"C540FA8C839CF41167F95946293EC7A36D4030068EC4E8E6C7EF532A56195AF5",33,0," not Matchmaking.IsHost() then cmlDispatch(\"reset\"); cmlDispatch(\"leave\") end\n    if not ContextPtr:IsHidden() then RefreshPlayerList() end\n    if");
+s=Edit(s,"Hand",100,"1DEA9E674AA15C6B70E323687306D50E8224477C6CFC930195DCB40751E11E27",33,0,"    if cmlDispatch(\"input\",uiMsg,wParam) then return true end\n\n");
+s=Edit(s,"wHid",100,"B41657634E00594156E18A32AB049FB05A25AFA86920B580513D54DB4A7E0F23",33,0,"    if bIsHide then cmlDispatch(\"suspend\") end\n\n");
+s=Edit(s,"( Mo",100,"C98E465D77D2736A1564B8B8A11DFCDDAD839613BE55ADC4F60FA01E799B7BE9",33,0,"\n");
+break;
+case "StagingRoom.xml":
+s=Edit(s,"ton\"",100,"FC08A86D1703B5ABC8D28ADDF62980ED912787FCD6DC2534BBF4187482F7C660",33,0,"\n\n");
+s=Edit(s,"=\"25",100,"AD9A962E7BCF24AB979893F597EF7E71BF47C22F0D4B681284CA6663437935D1",33,0,"ID=\"C5MLLobbyActions\" ");
+s=Edit(s,">\n  ",100,"E6377DAC9DBE6D00235F518F07B178332F57ECA4FF048A40102B32A283532693",33,0,"\n\n");
+s=Edit(s," />\n",100,"47677563604984EC7162C7D854DDA6D937A6759CDC201B8D2B08C8E5431DD74C",90,0,"\n");
+break;
+}return s;}}

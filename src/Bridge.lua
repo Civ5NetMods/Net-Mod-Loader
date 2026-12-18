@@ -1,0 +1,55 @@
+-- Screen-local contexts. Only a synchronous handoff is shared with the child.
+local cmlChildren={}
+local function cmlLoad(entry,kind,moduleId)
+    local cached=cmlChildren[entry]
+    if cached~=nil then return cached end
+    local channel="@KEY@_attach"
+    if PopupPriority[channel]~=nil then return end
+    -- Keep context names unique across game assets and modules.
+    local stem="C5ML"..moduleId..kind
+    local request={kind=kind,entry=entry,stage="load"}
+    PopupPriority[channel]=request
+    local ok,child=pcall(function()
+        return ContextPtr:LoadNewContext(entry.base..stem)
+    end)
+    if PopupPriority[channel]==request then PopupPriority[channel]=nil end
+    local events=request.events
+    if not ok or not child or type(events)~="table" or (kind=="Lobby" and type(events.refresh)~="function") then
+        cmlChildren[entry]=false
+        local hidden=false
+        if ok and child then hidden=pcall(function() child:SetHide(true) end) end
+        local reason=request.problem or (not ok and tostring(child)) or "missing callbacks"
+        print("C5ML "..stem.." failed stage="..tostring(request.stage).." hidden="..tostring(hidden).." "..reason)
+        return
+    end
+    local item={context=child,events=events}
+    cmlChildren[entry]=item
+    print("C5ML "..kind.." attached "..stem)
+    return item
+end
+
+local function cmlDispatch(event,...)
+    local key="@KEY@"
+    local slot=type(PopupPriority)=="table" and PopupPriority[key]
+    if type(slot)~="table" or slot.owner~=key or slot.registry~="@REGISTRY@" or slot.status~="done" then return false end
+    local kind="@KIND@"
+    local handled=false
+    for _,spec in ipairs(slot.order) do
+        local entry=slot.items[spec.id]
+        if entry and entry.enabled and entry[kind] and entry.base and (entry.state=="ready" or kind=="Lobby") then
+            local item=cmlChildren[entry]
+            if item==nil and (kind=="Session" or (event=="refresh" and Matchmaking.IsHost() and PreGame.IsInternetGame())) then
+                item=cmlLoad(entry,kind,spec.id)
+            end
+            local f=item and item.events[event]
+            if f then
+                local ok,v=pcall(f,...)
+                if not ok then
+                    if not item.reported then print("C5ML "..spec.id.." "..event.." failed: "..tostring(v)) end
+                    item.reported=true
+                elseif v==true then handled=true end
+            end
+        end
+    end
+    return handled
+end
