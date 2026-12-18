@@ -23,7 +23,7 @@ try{
     $digest=(Get-FileHash -LiteralPath $Worker -Algorithm SHA256).Hash
     $bytes=for($i=0;$i -lt 64;$i+=2){[Convert]::ToByte($digest.Substring($i,2),16)}
     ('static const unsigned char workerHash[]={'+($bytes -join ',')+'};')|Add-Content Key.h -Encoding ASCII
-    @('GetCurrentProcessId@0','GetModuleFileNameW@12','CreateFileMappingW@24','MapViewOfFile@20','UnmapViewOfFile@4','CreateProcessW@40','GetExitCodeProcess@8')|Add-Content Win.def -Encoding ASCII
+    @('GetCurrentProcessId@0','GetModuleFileNameW@12','CreateFileMappingW@24','MapViewOfFile@20','UnmapViewOfFile@4','CreateProcessW@40','GetExitCodeProcess@8','WaitForSingleObject@8','GetProcessId@4','CreateMutexW@12','ReleaseMutex@4')|Add-Content Win.def -Encoding ASCII
     @('lua_tointeger','lua_pushcclosure')|Add-Content Lua.def -Encoding ASCII
  }
  foreach($lib in 'Win','Hash','Shell','Lua'){

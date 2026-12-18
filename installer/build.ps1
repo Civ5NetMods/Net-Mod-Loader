@@ -27,7 +27,7 @@ $manifest=[IO.File]::ReadAllText("$PSScriptRoot\manifest.xml").Replace('@VERSION
 $worker="$out\C5MLUpdate.exe"
 node .\payload.cjs $out $Release.IsPresent worker
 if($LASTEXITCODE){throw 'Worker templates generation failed'}
-& "$fx\csc.exe" /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs ModulePackage.cs VersionCatalog.cs Engine.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
+& "$fx\csc.exe" /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs Queue.cs ModulePackage.cs VersionCatalog.cs Engine.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
 if($LASTEXITCODE){throw 'Update worker compilation failed'}
 & "$project\src\Compile.ps1" -Worker $worker -Release:$Release
 node .\payload.cjs $out $Release.IsPresent
@@ -56,14 +56,15 @@ try{
  $writer.Write([int]22)
  $writer.Write($stream.ToArray())
 }finally{$writer.Dispose();$stream.Dispose()}
-$exe="$out\NetModLoaderSetup.exe"
+$name=if($Release){'NetModLoaderSetup.exe'}else{'NetModLoaderSetup-Dev.exe'}
+$exe=Join-Path $out $name
 & "$fx\csc.exe" /target:winexe "/win32manifest:$out\setup.manifest" "/win32icon:$out\Setup.ico" "/out:$exe" @flags
 if($LASTEXITCODE){throw 'Installer compilation failed'}
 $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-[IO.File]::WriteAllText("$exe.sha256","$hash  NetModLoaderSetup.exe"+[Environment]::NewLine,[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText("$exe.sha256","$hash  $name"+[Environment]::NewLine,[Text.Encoding]::ASCII)
 Write-Output "$exe $hash"
 if($Test){
- & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs"
+ & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs Queue.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs"
  if($LASTEXITCODE){throw 'Tests compilation failed'}
  & "$out\Tests.exe" $Game $out
  if($LASTEXITCODE){throw 'Tests failed'}

@@ -39,6 +39,75 @@ static class ModuleTests {
     static void Match(string dir,Dictionary<string,byte[]> files){
         foreach(var file in files)Check(File.ReadAllBytes(Path.Combine(dir,file.Key)).SequenceEqual(file.Value),file.Key);
     }
+    static void QueueTests(string docs,string backup,string cache,string pub,string pin,ECDsaCng key,
+        ECDsaCng updates,SignedRecord setup,Dictionary<string,byte[]> before,Dictionary<string,byte[]> after){
+        Check(!Worker.CleanExit(true,true,-1)&&!Worker.CleanExit(false,true,0)&&
+            !Worker.CleanExit(true,false,0)&&Worker.CleanExit(true,true,0),"exit gate");
+        var loader=new Worker.Job{Op=6,Id=""};
+        var a=new Worker.Job{Op=5,Id="HostGuard",Installed=1};
+        var b=new Worker.Job{Op=5,Id="SampleMod",Installed=1};
+        var order=new List<string>();
+        var report=Worker.Execute(new[]{loader,a,b},j=>{},j=>order.Add(j.Id));
+        Check(String.Join(",",order)=="HostGuard,SampleMod," && report.Text().Contains("Host Guard, Sample Mod, Net Mod Loader"),"loader last and one report");
+        report=Worker.Execute(new[]{a,b,loader},j=>{},j=>{if(j==a)throw new IOException("injected");});
+        Check(report.Failed.Count==2&&report.Deleted.Single()=="Sample Mod","retain loader on failure");
+        using(var map=System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null,32+2*120))
+        using(var view=map.CreateViewAccessor()){
+            view.Write(0,2);view.Write(32,6);view.Write(152,5);view.Write(156,1);
+            view.WriteArray(160,Utf("HostGuard"),0,9);
+            Check(Worker.ReadJobs(view)[0].Id=="HostGuard","decode two removals");
+            view.Write(152,4);view.WriteArray(192,Utf("1.0.0"),0,5);
+            view.WriteArray(208,Utf(new string('A',64)),0,64);
+            Reject(()=>Worker.ReadJobs(view));
+            view.Write(32,5);view.Write(36,1);view.WriteArray(40,Utf("HostGuard"),0,9);
+            Reject(()=>Worker.ReadJobs(view));
+            view.Write(0,258);Reject(()=>Worker.ReadJobs(view));
+        }
+        var first=Zip(before);
+        var second=Zip(after);
+        var sample=Package(key,"SampleMod",1);
+        var another=Zip(sample);
+        Func<string,byte[],int,SignedRecord> sign=(id,bytes,v)=>{
+            var meta=new ReleaseInfo{product=id,version=v.ToString(),releaseVersion="1.0."+(v-1),size=bytes.Length,
+                sha256=Engine.Sha(bytes),notes="Changes",notesRu="Изменения"};
+            var raw=Utf(new JavaScriptSerializer().Serialize(meta));
+            return new SignedRecord(raw,key.SignData(raw));
+        };
+        var catalog=VersionCatalog.Sign(new[]{setup,sign("HostGuard",first,1),sign("SampleMod",another,1)},updates);
+        int downloads=0;
+        bool offline=false;
+        var feed=new ReleaseFeed(cache,"Test/Queue",pub,pin,(url,max,progress)=>{
+            if(url.EndsWith("versions.json"))return catalog;
+            downloads++;
+            if(offline)throw new IOException("offline");
+            progress(100);
+            if(url.EndsWith("SampleMod.zip"))return another;
+            return url.Contains("v1.0.1/")?second:first;
+        });
+        feed.Load(true);
+        var x=new Worker.Job{Id=a.Id,Op=4,Version="1.0.0",Digest=feed.Snapshot};
+        var y=new Worker.Job{Id=b.Id,Op=4,Version="1.0.0",Digest=feed.Snapshot};
+        catalog=VersionCatalog.Sign(new[]{setup,sign("HostGuard",second,2)},updates);
+        feed.Load(true);
+        var plan=new Plan{Profile=docs};
+        string host=Path.Combine(docs,@"MODS\Host Guard"),other=Path.Combine(docs,@"MODS\Sample Mod");
+        Func<Worker.Job[],Worker.Summary> run=jobs=>Worker.ApplyQueue(jobs,plan,null,backup,pin,()=>feed,(label,value)=>{},()=>{});
+        Check(run(new[]{x,y}).Added.Count==2&&downloads==2,"two pinned installs after exit");
+        Match(host,before);Match(other,sample);
+        var upgrade=new Worker.Job{Id=a.Id,Op=4,Version="1.0.1",Installed=1,Digest=feed.Snapshot};
+        offline=true;
+        report=run(new[]{upgrade,b});
+        Check(report.Deleted.Count==1&&report.Failed.Count==1&&!Directory.Exists(other),"offline does not block removal");
+        Match(host,before);
+        offline=false;
+        report=run(new[]{y,upgrade});
+        Check(report.Changed.Count==1&&report.Added.Count==1&&downloads==4,"cache reuse and retry");
+        Match(host,after);
+        a.Installed=2;
+        report=run(new[]{a,b});
+        Check(report.Deleted.Count==2&&!Directory.Exists(host)&&!Directory.Exists(other),"two real removals");
+        Console.WriteLine("PASS queue, exit gate, loader last, signed snapshots, offline retry, batch installs and removals");
+    }
     public static void Run(string root){
         string docs=Path.Combine(root,"ModuleProfile"),mods=Path.Combine(docs,"MODS"),
             folder=Path.Combine(mods,"Renamed package"),backup=Path.Combine(root,"ModuleBackups"),
@@ -99,6 +168,9 @@ static class ModuleTests {
             Reject(()=>mod.Unpack(new MemoryStream(Zip(after)),2));after["Civ5HostGuard.dll"][0]^=1;
             after["C5ML.module"][310]^=1;
             Reject(()=>mod.Unpack(new MemoryStream(Zip(after)),2));after["C5ML.module"][310]^=1;
+            var install=new ModulePackage(id,0,pin,docs,backup);
+            Reject(()=>install.Prepare(null));
+            Reject(()=>install.Prepare(prepared)); // already installed in a renamed directory
             mod.Prepare(prepared);
             string dll=Path.Combine(folder,"Civ5HostGuard.dll");
             File.WriteAllText(dll,"changed");Reject(()=>mod.Apply(prepared,null));
@@ -114,6 +186,25 @@ static class ModuleTests {
             Match(folder,after);Match(user,data);
             Match(removal.Apply(null,null),after);Match(user,data);
             Check(Directory.GetFiles(folder).Length==1 && File.ReadAllText(Path.Combine(folder,"local.txt"))=="keep","foreign file removed");
+            var first=new Update(new ReleaseFeed(cache,"Civ5NetMods/Net-Mod-Loader",pub,pin,fetch),"0",id);
+            var dest=Path.Combine(mods,"Host Guard");
+            prepared=null;
+            Check(first.Run(4,"1.0.1",null,x=>{},null,install,d=>prepared=d)==4 && prepared!=null,"install handoff");
+            install.Prepare(prepared);
+            Directory.CreateDirectory(dest);
+            string foreign=Path.Combine(dest,"unrelated.txt");
+            File.WriteAllText(foreign,"keep");
+            Reject(()=>install.Apply(prepared,null));
+            Check(File.ReadAllText(foreign)=="keep","overwrote existing contents");
+            File.Delete(foreign);Directory.Delete(dest);
+            try{install.Apply(prepared,fail);throw new Exception("no install rollback");}catch(IOException){}
+            Check(!Directory.Exists(dest),"failed install not rolled back");
+            Check(install.Apply(prepared,null)==null,"unexpected first install backup");
+            Match(dest,after);Match(user,data);
+            Reject(()=>install.Apply(prepared,null));
+            var uninstall=new ModulePackage(id,2,pin,docs,backup);
+            uninstall.Prepare(null);uninstall.Apply(null,null);
+            Check(!Directory.Exists(dest),"uninstall after install");
             var sample=Package(key,"OtherMod",1);
             string second=Path.Combine(mods,"Another");
             Directory.CreateDirectory(second);
@@ -121,8 +212,9 @@ static class ModuleTests {
             var secondMod=new ModulePackage("OtherMod",1,pin,docs,backup);
             secondMod.Prepare(null);secondMod.Apply(null,null);
             Check(!Directory.Exists(second),"empty folder left behind");
+            QueueTests(docs,backup,cache,pub,pin,key,updates,setup,before,after);
             Match(user,data);
         }
-        Console.WriteLine("PASS signed module updates and removal, package checks, stale files, backup, rollback, bans, aliases, preferences");
+        Console.WriteLine("PASS signed module install, updates and removal, package checks, stale files, backup, rollback, bans, aliases, preferences");
     }
 }

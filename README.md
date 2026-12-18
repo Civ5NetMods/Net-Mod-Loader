@@ -1,6 +1,6 @@
 # Net Mod Loader
 
-[**Скачать / Download Net Mod Loader v0.9.2 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.2/NetModLoaderSetup.exe)
+[**Скачать / Download Net Mod Loader v0.9.3 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.3/NetModLoaderSetup.exe)
 
 Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
 
@@ -8,7 +8,7 @@ Close the game and run `NetModLoaderSetup.exe`. After installation, open **Multi
 
 A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer Mods** menu and leaves the original game executables and GameCore intact. Requires Brave New World. [Host Guard](https://github.com/Civ5NetMods/Host-Guard) is distributed separately.
 
-Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Под ней можно включать и выключать модули. В сборке для разработки канал обновлений по умолчанию отключён.
+Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Здесь можно устанавливать, обновлять и удалять сетевые моды. Изменения из очереди применяются после штатного выхода из игры. В сборке для разработки канал обновлений по умолчанию отключён.
 
 [Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
 
@@ -25,7 +25,7 @@ Set-Location Net-Mod-Loader
 .\tests\TestRelease.ps1 -Game $Game
 ~~~
 
-Установщик появится в **out\installer\NetModLoaderSetup.exe**. При первой сборке создаётся локальный ключ подписи модулей в Windows CNG. Чтобы использовать с этой сборкой Host Guard, соберите мод под той же учётной записью Windows с тем же ключом. Для подписи обновлений используется другой ключ.
+Установщик появится в **out\installer\NetModLoaderSetup-Dev.exe**. При первой сборке создаётся локальный ключ подписи модулей в Windows CNG. Чтобы использовать с этой сборкой Host Guard, соберите мод под той же учётной записью Windows с тем же ключом. Для подписи обновлений используется другой ключ.
 
 Сборка с параметром **-Release** использует закреплённые открытые ключи, включает канал GitHub и сохраняет установщик в **out\official\installer**. Подготовка подписанного обновления и восстановление ключей описаны в [инструкции для выпуска](docs/UPDATES.ru.md).
 

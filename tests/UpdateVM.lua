@@ -12,6 +12,8 @@ local section=assert(menu:match("^(.-)%-%-+[\r\n]+%-%- Main Menu"))
 local lib=assert(package.loadlib(dir.."/helper-tests/C5MLCatalog.dll","luaopen_C5MLCatalog"))
 local real=lib()
 assert(type(real.update)=="function","catalogue does not publish worker")
+assert(real.update(6,0)==1 and real.update(6,0)==0 and real.update(7,0)==1)
+assert(real.update(8,0)==1) -- emptied queue cannot launch a worker
 if not section:find("local configured=true",1,true) then
     local status=real.update(1)
     local untilTime=os.clock()+8
@@ -21,18 +23,9 @@ end
 local row=assert(xml:match('<Box ID="C5MLLoaderRow".-</Box>'))
 assert(row:find("C5MLLoaderName") and row:find("C5MLUpdateStatus") and row:find("C5MLChanges") and row:find("C5MLUpdateLabel") and row:find("C5MLRemoveLoader"))
 assert(not row:find("C5MLToggle") and xml:find("C5MLLoaderRow")<xml:find("C5MLRow1"))
+assert(xml:find('ID="C5MLRefresh"') and xml:find('ID="C5MLOn1"') and xml:find('ID="C5MLOff1"'))
 local function run(ru,offline,mode)
-    local cmds,requests,closed={},0,0
-    local function mock(op)
-        if op~=0 then cmds[#cmds+1]=op end
-        local x={state=0,op=op,progress=61,version="1.0.0",notes="English",notesRu="Russian"}
-        if op==0 then
-            local prev=cmds[#cmds]
-            if prev==1 or prev==2 then return {state=1,target=0,items={[0]={state=2,version=x.version,notes=x.notes,notesRu=x.notesRu}}} end
-            x.state=prev
-        end
-        return x
-    end
+    local closed=0
     local function control()
         return {SetHide=function(c,v)c.hidden=v end,SetText=function(c,v)c.text=v end,
             SetToolTipString=function(c,v)c.tip=v end,
@@ -46,11 +39,11 @@ local function run(ru,offline,mode)
     Locale={GetCurrentLanguage=function()return {Type=ru and "ru_RU" or "en_US"} end}
     local key,helper,registry=section:match('local key, helper, registry = "([^"]+)", "([^"]+)", "([^"]+)"')
     assert(key and registry)
-    local slot={owner=key,registry=registry,order={},items={},status="done",update=mock}
+    local slot={owner=key,registry=registry,order={},items={},status="done"}
     PopupPriority={[key]=slot}
     local prefs={}
     Modding={OpenUserData=function()return {SetValue=function(k,v)prefs[k]=v end,GetValue=function(k)return prefs[k] end} end}
-    if not offline or (mode and mode~="loader") then
+    if mode~="install" and (not offline or (mode and mode~="loader")) then
         for i=1,6 do
             local id=i==1 and "HostGuard" or "Sample"..i
             slot.order[i]={id=id,name=i==1 and "Host Guard" or id,version=1}
@@ -60,6 +53,7 @@ local function run(ru,offline,mode)
     local calls,pending={},nil
     if mode then
         slot.update=function(op,target)
+            if op>=4 then calls[#calls+1]=target..":"..op;return 1 end
             if op~=0 then
                 assert(not pending,"concurrent requests")
                 calls[#calls+1]=target..":"..op
@@ -75,15 +69,26 @@ local function run(ru,offline,mode)
                 local rows={}
                 for i=0,#slot.order do
                     local state=i==1 and 2 or 1
-                    if mode=="count" and i==0 then state=2 end
+                    if (mode=="count" or mode=="loader") and i==0 then state=2 end
                     if mode=="count" and i==6 then state=3 end
                     if mode=="refresh" then state=p==1 and (i==1 and 9 or 1) or (i<2 and 2 or 1) end
                     if mode=="current" and i==1 then state=1 end
                     rows[i]={state=state,version=mode=="current" and "1.0.0" or "2",notes="changes",notesRu="изменения"}
                 end
+                if mode=="install" or (mode=="offers" and p==1) then
+                    rows[129]={id="HostGuard",state=2,version="1.0.0",notes="changes",notesRu="изменения"}
+                    if mode=="offers" then
+                        rows[129].id="OtherMod"
+                        for j=130,133 do rows[j]={id="Other"..j,state=3,version="1.0.0"} end
+                    end
+                end
+                if mode=="install" then
+                    rows[130]={id="AnotherMod",state=2,version="1.0.1"}
+                    if p==2 then rows[129]=nil end
+                end
                 return {state=1,target=0,items=rows}
             end
-            return {state=p>=4 and 4 or 3,target=target,version="2",notes="changes",notesRu="изменения"}
+            return {state=p>=4 and 4 or 3,target=target,version=mode=="install" and "1.0.0" or "2",notes="changes",notesRu="изменения"}
         end
         for i,spec in ipairs(slot.order) do spec.target=i end
         if slot.items.HostGuard then
@@ -100,6 +105,7 @@ local function run(ru,offline,mode)
     assert(Controls.C5MLOpen.text==caption)
     local name=Controls.C5MLLoaderName.text
     assert(name:match("^Net Mod Loader  v%d+%.%d+%.%d+$") and not Controls.C5MLTitle.text:find("%d+%.%d+%.%d+"))
+    assert(Controls.C5MLTitle.text==(ru and "Сетевые модификации от Civ5NetMods" or "Multiplayer Mods by Civ5NetMods"))
     if mode then
         Controls.C5MLOpen.click()
         local tick=function()ContextPtr.tick(2) end
@@ -108,154 +114,151 @@ local function run(ru,offline,mode)
             assert(c.click and not c.hidden and not c.disabled,name)
             c.click()
         end
-        if mode=="current" then
-            tick();tick()
-            assert(Controls.C5MLName1.text=="Host Guard  v1.0.0" and Controls.C5MLOpen.text==caption)
+        assert(Controls.C5MLApply.hidden and Controls.C5MLUndo.hidden)
+        if mode=="queued" then
+            tick();press("Remove1");tick()
+            assert(Controls.C5MLToggle1.hidden and not Controls.C5MLRestore1.hidden)
+            press("Remove2");press("Close");press("Open")
+            assert(closed==0 and not Controls.C5MLApply.hidden)
+            assert(loadstring(code))()
+            press("Open");press("Restore1")
+            assert(not Controls.C5MLToggle1.hidden and Controls.C5MLRestore1.hidden)
+            press("Apply")
+            assert(closed==1 and table.concat(calls,",")=="0:1,1:5,2:5,1:7,0:8")
             return
         end
-        if mode=="unavailable" then
-            for i=1,16 do tick() end
-            assert(Controls.C5MLOpen.text==caption and table.concat(calls,",")=="0:1")
-            assert(Controls.C5MLModUpdateLabel1.text==(ru and "Повторить" or "Retry"))
-            return
-        end
-        if mode=="refresh" then
-            tick();tick()
-            assert(Controls.C5MLModStatus1.text==(ru and "Нет выпуска" or "No release"))
-            press("ModUpdate1");tick()
-            assert(Controls.C5MLOpen.text==caption.." (2)" and table.concat(calls,",")=="0:1,0:2")
-            return
-        end
-        if mode=="count" then
-            tick();tick()
-            assert(Controls.C5MLOpen.text==caption.." (3)" and #calls==1)
-            press("Next")
-            assert(Controls.C5MLOpen.text==caption.." (3)")
-            press("Prev");press("ModUpdate1")
-            assert(Controls.C5MLModUpdate2.disabled and Controls.C5MLUpdate.disabled)
-            assert(Controls.C5MLOpen.text==caption.." (3)")
-            tick();press("Dismiss")
-            assert(Controls.C5MLOpen.text==caption.." (3)")
+        tick();tick()
+        if mode=="install" then
+            local missing=ru and "Не установлен" or "Not installed"
+            local ready=ru and "Готов к установке" or "Ready to install"
+            local restart=ru and "Ожидает перезагрузки" or "Waiting for restart"
+            assert(Controls.C5MLName2.text=="Host Guard  v1.0.0" and #slot.order==0)
+            assert(Controls.C5MLState2.text==missing)
+            assert(Controls.C5MLToggle2.hidden and Controls.C5MLToggleLabel2.hidden and Controls.C5MLRemove2.hidden)
+            assert(Controls.C5MLModNotesLabel2.text==(ru and "О моде" or "About"))
+            press("ModNotes2");assert(Controls.C5MLInstall.hidden)
+            assert(Controls.C5MLNotesBody.text==(ru and "изменения" or "changes"))
+            press("Dismiss")
+            press("ModUpdate2");press("ModUpdate1")
+            assert(Controls.C5MLModStatus2.text:find("44%",1,true) and not Controls.C5MLApply.hidden)
+            assert(Controls.C5MLRemoveLoader.disabled and Controls.C5MLOpen.text==caption)
+            assert(Controls.C5MLState2.text==missing)
+            tick();tick();tick()
+            assert(Controls.C5MLState2.text==ready and Controls.C5MLModStatus2.text==restart)
+            assert(Controls.C5MLState1.text==ready and Controls.C5MLModStatus1.text==restart)
+            assert(closed==0 and table.concat(calls,",")=="0:1,129:4,129:3,130:4,130:3")
+            press("Refresh");tick()
+            assert(Controls.C5MLName2.text=="Host Guard  v1.0.0" and not Controls.C5MLApply.hidden)
+            press("ModUpdate2")
+            assert(Controls.C5MLRow2.hidden)
+            assert(Controls.C5MLState1.text==ready and Controls.C5MLModStatus1.text==restart)
+            press("Undo");assert(Controls.C5MLApply.hidden and not Controls.C5MLRemoveLoader.disabled)
+            assert(Controls.C5MLState1.text==missing and Controls.C5MLModStatus1.text~=restart)
             return
         end
         if mode=="loader" then
-            if offline then
-                assert(Controls.C5MLRow1.hidden and Controls.C5MLUpdate.disabled)
+            if offline then assert(Controls.C5MLRow1.hidden and Controls.C5MLUpdate.hidden)
             else
-                tick();tick()
-                assert(table.concat(calls,",")=="0:1")
+                press("Update")
+                assert(Controls.C5MLUpdateStatus.text:find("44%",1,true))
+                tick();press("Update")
             end
-            assert(Controls.C5MLRemoveLoaderLabel.text==(ru and "Удалить" or "Remove"))
             press("RemoveLoader")
             assert(Controls.C5MLNotesTitle.text==(ru and "Удалить Net Mod Loader?" or "Remove Net Mod Loader?"))
             assert(Controls.C5MLNotesBody.text:find(ru and "останутся на диске" or "stay on disk",1,true))
-            assert(Controls.C5MLInstallLabel.text==(ru and "Удалить и выйти" or "Remove and exit"))
-            press("Dismiss")
-            press("RemoveLoader");assert(ContextPtr.key(1,27) and Controls.C5MLNotes.hidden)
-            assert(closed==0 and not pending)
+            assert(Controls.C5MLInstallLabel.text==(ru and "Удалить" or "Remove"))
+            assert(ContextPtr.key(1,27) and Controls.C5MLNotes.hidden and Controls.C5MLApply.hidden)
             press("RemoveLoader");press("Install")
-            assert(closed==0 and Controls.C5MLRemoveLoader.disabled and Controls.C5MLClose.disabled)
-            tick();tick()
-            assert(closed==1 and table.concat(calls,",")==(offline and "0:6" or "0:1,0:6"))
-            return
-        end
-        assert(Controls.C5MLValue1.text==(ru and "Выкл." or "Off"))
-        assert(Controls.C5MLRemoveLabel1.text==(ru and "Удалить" or "Remove"))
-        if mode=="queued" then
-            tick()
-            press("Remove1");press("Install")
-            assert(Controls.C5MLClose.disabled and Controls.C5MLRemove2.disabled)
-            tick();tick();tick()
-            assert(closed==1 and table.concat(calls,",")=="0:1,1:5")
+            assert(closed==0 and not Controls.C5MLRestoreLoader.hidden)
+            if not offline then assert(Controls.C5MLModUpdate1.disabled);press("Remove1") end
+            press("RestoreLoader")
+            if not offline then assert(not Controls.C5MLApply.hidden);press("Undo") end
+            assert(Controls.C5MLApply.hidden)
+            press("RemoveLoader");press("Install");press("Apply")
+            assert(closed==1 and calls[#calls]=="0:8")
             return
         end
         if mode=="offline" then
-            assert(Controls.C5MLModUpdate1.disabled)
-            press("Remove1");press("Install");tick()
-            assert(closed==1 and table.concat(calls,",")=="1:5")
+            assert(Controls.C5MLModUpdate1.hidden and Controls.C5MLRefresh.disabled)
+            press("Remove1");press("Remove2")
+            assert(Controls.C5MLToggle1.hidden and Controls.C5MLToggleLabel1.hidden and Controls.C5MLRemove1.hidden)
+            assert(Controls.C5MLModStatus1.text:find(ru and "На удалении" or "Pending removal",1,true))
+            local exit=read("/helper-tests/ExitConfirm.lua")
+            assert(loadstring(exit) and loadstring(read("/helper-tests/GameMenu.lua")))
+            local prompt,open=false,nil
+            local stock={
+                Controls={Yes=control(),No=control()},
+                Events={UserRequestClose={Add=function(f) open=f end}},
+                ContextPtr={SetShowHideHandler=function() end,SetInputHandler=function() end},
+                UIManager={PushModal=function() prompt=true end,PopModal=function() prompt=false end}
+            }
+            setmetatable(stock,{__index=_G})
+            setfenv(assert(loadstring(exit)),stock)()
+            open();assert(prompt and closed==0)
+            stock.Controls.No.click()
+            assert(not prompt and closed==0 and #calls==2 and not Controls.C5MLApply.hidden)
+            open();stock.Controls.Yes.click()
+            assert(not prompt)
+            assert(closed==1 and table.concat(calls,",")=="1:5,2:5,0:8")
             return
         end
-        for i=1,14 do tick() end
-        assert(table.concat(calls,",")=="0:1")
-        assert(Controls.C5MLOpen.text==caption.." (1)")
-        assert(Controls.C5MLModUpdateLabel1.text==(ru and "Скачать" or "Download"))
-        press("ModNotes1")
-        assert(Controls.C5MLNotesBody.text==(ru and "изменения" or "changes"))
-        assert(Controls.C5MLInstall.hidden)
-        press("Dismiss")
-        press("Next")
-        assert(Controls.C5MLModNotes1.hidden)
-        press("Remove1")
-        assert(Controls.C5MLNotesTitle.text:find("Sample6",1,true))
-        assert(Controls.C5MLInstallLabel.text==(ru and "Удалить и выйти" or "Remove and exit"))
-        assert(ContextPtr.key(1,27) and Controls.C5MLNotes.hidden and #calls==1)
-        if mode=="remove" then
-            press("Remove1");press("Install")
-            assert(closed==0 and calls[2]=="6:5")
+        if mode=="toggle" then
+            assert(Controls.C5MLOn1.hidden and not Controls.C5MLOff1.hidden)
+            press("Toggle1");press("Next")
+            assert(Controls.C5MLPage.text=="2 / 2" and not Controls.C5MLApply.hidden)
             press("Prev")
-            assert(Controls.C5MLRemove1.disabled and Controls.C5MLModUpdate1.disabled and Controls.C5MLClose.disabled)
-            assert(ContextPtr.key(1,27) and not Controls.C5MLOverlay.hidden)
-            tick();tick();assert(closed==1 and #calls==2)
+            assert(prefs.Enabled_HostGuard=="1" and Controls.C5MLToggleLabel1.text==(ru and "Вкл" or "On"))
+            press("Undo")
+            assert(prefs.Enabled_HostGuard=="0" and Controls.C5MLApply.hidden)
+            press("Toggle1");press("Toggle1");assert(Controls.C5MLApply.hidden)
+            press("Toggle1");press("Apply")
+            assert(closed==1 and #calls==1)
             return
         end
-        press("ModUpdate1");tick();assert(calls[2]=="0:2")
-        press("Prev");press("ModUpdate1")
-        assert(Controls.C5MLModStatus1.text:find("44%",1,true))
-        tick()
-        assert(calls[3]=="1:3" and not Controls.C5MLInstall.hidden and closed==0)
-        press("Dismiss")
-        assert(Controls.C5MLModUpdateLabel1.text==(ru and "Обновить" or "Update"))
-        press("ModUpdate1");press("Install")
-        assert(closed==0 and calls[4]=="1:4")
-        tick();tick();assert(closed==1 and prefs.Enabled_HostGuard==nil)
-        return
+        if mode=="count" then
+            assert(Controls.C5MLOpen.text==caption.." (3)")
+            press("Next");press("ModUpdate1")
+            assert(Controls.C5MLModStatus1.text==(ru and "Готов к обновлению" or "Ready to update"))
+            press("Prev");press("ModUpdate1");press("Update")
+            assert(Controls.C5MLOpen.text==caption.." (3)" and not Controls.C5MLModUpdate1.disabled)
+            press("Apply")
+            assert(closed==1 and table.concat(calls,",")=="0:1,6:4,1:4,1:3,0:4,0:8")
+            return
+        end
+        if mode=="cancel" then
+            press("ModUpdate1");press("ModUpdate1");tick()
+            assert(Controls.C5MLApply.hidden and not Controls.C5MLRemove1.hidden and closed==0)
+            press("Remove1");press("Restore1")
+            assert(Controls.C5MLApply.hidden and not Controls.C5MLModUpdate1.hidden)
+            return
+        end
+        if mode=="refresh" then
+            assert(Controls.C5MLModStatus1.text==(ru and "Нет выпуска" or "No release"))
+            press("Refresh");tick()
+            assert(Controls.C5MLOpen.text==caption.." (2)" and #calls==2)
+            return
+        end
+        if mode=="unavailable" then
+            assert(Controls.C5MLModUpdate1.hidden and not Controls.C5MLRefresh.disabled)
+            press("Remove1");press("Undo");assert(Controls.C5MLApply.hidden)
+            return
+        end
+        if mode=="current" then
+            assert(Controls.C5MLName1.text=="Host Guard  v1.0.0" and Controls.C5MLOpen.text==caption)
+            return
+        end
+        assert(mode=="offers" and Controls.C5MLOpen.text==caption.." (1)")
+        press("Next");press("Next")
+        assert(Controls.C5MLPage.text=="3 / 3" and Controls.C5MLToggle1.hidden)
+        press("Refresh");tick()
+        assert(Controls.C5MLPage.text=="2 / 2" and not Controls.C5MLToggle1.hidden and not Controls.C5MLRemove1.hidden)
+        assert(Controls.C5MLModNotesLabel1.text==(ru and "Новое" or "Notes"))
     end
-    if offline then
-        Controls.C5MLOpen.click()
-        assert(Controls.C5MLRow1.hidden and not Controls.C5MLLoaderRow.hidden and Controls.C5MLNext.hidden)
-        assert(Controls.C5MLUpdate.disabled and Controls.C5MLUpdate.tip and Controls.C5MLChanges.hidden)
-        assert(Controls.C5MLUpdateStatus.text==(ru and "Работает" or "Running"))
-        ContextPtr.tick(2)
-        assert(not Controls.C5MLRemoveLoader.disabled and #cmds==0)
-        return
-    end
-    assert(ContextPtr.tick,"panel not bound")
-    ContextPtr.tick(0.5); assert(#cmds==0)
-    ContextPtr.tick(1.1);ContextPtr.tick(0.3)
-    assert(Controls.C5MLOpen.text==caption.." (1)")
-    Controls.C5MLOpen.click()
-    assert(Controls.C5MLName1.text=="Host Guard  v1" and Controls.C5MLName5.text=="Sample5  v1")
-    Controls.C5MLToggle1.click()
-    assert(prefs.Enabled_HostGuard=="0" and not prefs.Enabled_NetModLoader)
-    Controls.C5MLNext.click()
-    assert(Controls.C5MLName1.text=="Sample6  v1" and Controls.C5MLRow2.hidden and Controls.C5MLPage.text=="2 / 2")
-    assert(Controls.C5MLLoaderName.text==name and not Controls.C5MLLoaderRow.hidden and not Controls.C5MLChanges.hidden)
-    Controls.C5MLPrev.click()
-    assert(Controls.C5MLName1.text=="Host Guard  v1" and Controls.C5MLValue1.text==(ru and "Выкл." or "Off"))
-    Controls.C5MLToggle1.click()
-    assert(prefs.Enabled_HostGuard=="1")
-    Controls.C5MLChanges.click()
-    assert(Controls.C5MLNotesBody.text==(ru and "Russian" or "English"))
-    assert(ContextPtr.key(1,27) and Controls.C5MLNotes.hidden)
-    Controls.C5MLUpdate.click()
-    assert(Controls.C5MLUpdateStatus.text:find("61%",1,true) and closed==0)
-    ContextPtr.tick(0.3)
-    assert(Controls.C5MLUpdateLabel.text==(ru and "Обновить и выйти" or "Update and exit"))
-    assert(not Controls.C5MLNotes.hidden and not Controls.C5MLInstall.hidden)
-    assert(Controls.C5MLDismissLabel.text==(ru and "Позже" or "Later"))
-    Controls.C5MLDismiss.click()
-    Controls.C5MLClose.click()
-    assert(closed==0 and Controls.C5MLOverlay.hidden)
-    Controls.C5MLOpen.click();Controls.C5MLUpdate.click()
-    assert(closed==0)
-    ContextPtr.tick(0.3);ContextPtr.tick(0.3)
-    assert(closed==1 and table.concat(cmds,",")=="1,3,4")
 end
-run(true,true);run(false,true);run(true,false);run(false,false)
 for _,ru in ipairs({true,false}) do
-    run(ru,true,"loader");run(ru,false,"loader")
+    run(ru,true,"loader")
+    for _,mode in ipairs({"offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","offers"}) do
+        run(ru,mode=="offline",mode)
+    end
 end
-for _,mode in ipairs({"offline","queued","remove","update","count","refresh","current","unavailable"}) do
-    run(true,mode=="offline",mode);run(false,mode=="offline",mode)
-end
-return "PASS single catalog check, refresh, network failure, update counts 0-3 across pages and downloads, loader removal online/offline, module checks, download, notes, removal, cancel, target paging, fixed loader row, empty list, pagination, Host Guard toggle, offline, progress, notes, exit RU/EN"
+return "PASS RU/EN batch install, updates, queued removal, undo, toggle, progress, mid-download exit, stock exit, loader warning, pagination, refresh"

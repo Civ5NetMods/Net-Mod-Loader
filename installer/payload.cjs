@@ -10,8 +10,10 @@ const panel=get('Panel.lua').replaceAll('@ROWS@',String(rows));
 const startup=get('Startup.lua'),bridge=get('Bridge.lua'),action=get('Action.lua');
 const items={
  action:fill(action).replace('@LIB@','[==[@CATALOG@]==]'),
+ exit:fill(get('Exit.lua'))+'\n',
  pkg:get('NetModLoader.Civ5Pkg'),info:get('NetModLoader.modinfo'),
  panel:require('../src/panel.cjs')(rows),
+ 'C5MLToggle.dds':require('../src/toggle.cjs')(),
  'MainMenu.lua':fill(startup.replace('@PANEL@',()=>panel))+'\n'
 };
 for(const screen of ['LoadMenu','JoiningRoom','MPGameSetupScreen','MultiplayerSelect','StagingRoom']){

@@ -21,17 +21,35 @@ sealed class ReleaseFeed {
         Directory.CreateDirectory(Root);
     }
     public string Cache {get{return Path.Combine(Root,"versions.json");}}
+    public string Snapshot {get;private set;}
+    string SnapshotFile(string digest){
+        if(!Regex.IsMatch(digest,@"\A[A-F0-9]{64}\z"))throw new InvalidDataException();
+        return Path.Combine(Root,"Catalog",digest+".json");
+    }
+    public Dictionary<string,ReleaseInfo> Pinned(string digest){
+        byte[] file=File.ReadAllBytes(SnapshotFile(digest));
+        if(Engine.Sha(file)!=digest)throw new InvalidDataException();
+        return VersionCatalog.Verify(file,updates,modules);
+    }
+    Dictionary<string,ReleaseInfo> Remember(byte[] file){
+        var entries=VersionCatalog.Verify(file,updates,modules);
+        Snapshot=Engine.Sha(file);
+        string dest=SnapshotFile(Snapshot);
+        Directory.CreateDirectory(Path.GetDirectoryName(dest));
+        if(!File.Exists(dest)||Engine.Sha(File.ReadAllBytes(dest))!=Snapshot)Update.Save(dest,file);
+        return entries;
+    }
     public Dictionary<string,ReleaseInfo> Load(bool refresh){
         var fi=new FileInfo(Cache);
         if(!refresh && fi.Exists && fi.Length>0 && fi.Length<=VersionCatalog.Limit){
             try{
                 var age=DateTime.UtcNow-fi.LastWriteTimeUtc;
                 if(age>=TimeSpan.Zero && age<TimeSpan.FromHours(24))
-                    return VersionCatalog.Verify(File.ReadAllBytes(Cache),updates,modules);
+                    return Remember(File.ReadAllBytes(Cache));
             }catch(InvalidDataException){}catch(IOException){}
         }
         byte[] file=Get("https://raw.githubusercontent.com/"+Repo+"/main/versions.json",VersionCatalog.Limit,null);
-        var entries=VersionCatalog.Verify(file,updates,modules);
+        var entries=Remember(file);
         Update.Save(Cache,file);
         return entries;
     }
@@ -130,14 +148,14 @@ sealed class Update {
     }
 }
 
-static class Worker {
+static partial class Worker {
     static void Put(MemoryMappedViewAccessor view,int offset,string s){
         byte[] bytes=Encoding.UTF8.GetBytes(s+"\0");view.WriteArray(offset,bytes,0,bytes.Length);
     }
-    internal static void StartSetup(string path,int pid,bool remove=false){
+    internal static void StartSetup(string path,int pid,bool batch=false){
         string token=Guid.NewGuid().ToString("N");
         using(var ready=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\C5ML.Setup."+token)){
-            var start=new ProcessStartInfo(path,(remove?"--remove ":"--update ")+pid+" "+token){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(path)};
+            var start=new ProcessStartInfo(path,(batch?"--batch ":"--update ")+pid+" "+token){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(path)};
             using(var setup=Process.Start(start)){
                 for(int i=0;i<120;i++){
                     if(ready.WaitOne(250))return;
@@ -147,7 +165,6 @@ static class Worker {
             }
         }
     }
-    static bool Russian {get{return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ru";}}
     static void Notify(string message,bool ok){
         System.Windows.Forms.MessageBox.Show(message,"Net Mod Loader",System.Windows.Forms.MessageBoxButtons.OK,
             ok?System.Windows.Forms.MessageBoxIcon.Information:System.Windows.Forms.MessageBoxIcon.Warning);
@@ -174,78 +191,14 @@ static class Worker {
             throw new InvalidDataException();
         return plan;
     }
-    static void StartRemoval(int pid){
-        using(var game=Process.GetProcessById(pid)){
-            var plan=LoaderPlan(game);
-            if(!String.Equals(plan.Location(WorkerFile),typeof(Worker).Assembly.Location,StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException();
-            // The installed executable must exit before the uninstaller can remove it.
-            string backup=Engine.CreateBackup(plan,LoaderBackups);
-            string copy=Path.Combine(backup,WorkerFile);
-            using(var locked=File.OpenRead(copy)){
-                Engine.VerifyBackup(plan,LoaderBackups,backup);
-                StartSetup(copy,pid,true);
-            }
-        }
-    }
     internal static void FinishRemoval(Plan plan,string backups,string backup,Func<bool> wait){
         if(plan.Version!=Engine.Release)throw new InvalidDataException();
         Engine.VerifyBackup(plan,backups,backup);
         if(!wait())throw new TimeoutException(Engine.T("Игра ещё работает. Удаление отменено.","Game still running. Removal cancelled."));
         Engine.Apply(plan,Mode.Remove,backups,null,backup);
     }
-    static int RemoveLoader(int pid,string token){
-        if(!Regex.IsMatch(token,@"\A[a-f0-9]{32}\z"))return 5;
-        string self=typeof(Worker).Assembly.Location;
-        string suffix="\\"+WorkerFile;
-        if(!self.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))return 5;
-        string backup=self.Substring(0,self.Length-suffix.Length);
-        bool acknowledged=false;
-        try{
-            using(var ready=EventWaitHandle.OpenExisting(@"Local\C5ML.Setup."+token))
-            using(var game=Process.GetProcessById(pid)){
-                var plan=LoaderPlan(game);
-                FinishRemoval(plan,LoaderBackups,backup,delegate{
-                    ready.Set();acknowledged=true;
-                    return game.WaitForExit(120000);
-                });
-            }
-            Notify(Engine.T("Загрузчик удалён. Моды и настройки сохранены.\nРезервная копия: ",
-                "Loader removed. Mods and settings kept.\nBackup: ")+backup,true);
-            return 0;
-        }catch(Exception e){
-            if(acknowledged)Notify(e.Message,false);
-            return 5;
-        }
-    }
-    static void FinishModule(ModulePackage package,Dictionary<string,byte[]> next,int pid,MemoryMappedViewAccessor view){
-        package.Prepare(next);
-        using(var game=Process.GetProcessById(pid)){
-            if(!Games.Contains(game.ProcessName,StringComparer.OrdinalIgnoreCase))throw new InvalidDataException();
-            CheckGames(pid);
-            // The DLL polls this flag while this worker waits for the game to release its files.
-            view.Write(4096,1);
-            try{
-                if(!game.WaitForExit(120000))throw new TimeoutException();
-                string backup;
-                using(var gate=new Mutex(false,@"Local\NetModLoader.Setup.1")){
-                    bool locked=false;
-                    try{
-                        try{locked=gate.WaitOne(0);}catch(AbandonedMutexException){locked=true;}
-                        if(!locked)throw new IOException("Setup busy");
-                        CheckGames(-1);
-                        backup=package.Apply(next,null);
-                    }finally{if(locked)gate.ReleaseMutex();}
-                }
-                string title=next==null?(Russian?"Мод удалён.":"Module removed."):(Russian?"Мод обновлён.":"Module updated.");
-                Notify(title+(Russian?"\nРезервная копия: ":"\nBackup: ")+backup,true);
-            }catch(Exception e){
-                Notify((Russian?"Операция не завершена. Закройте все копии игры и проверьте файлы.\n":
-                    "Operation failed. Close all game instances and check the files.\n")+e.Message,false);
-            }
-        }
-    }
-    // The first 8 KiB are for a single action. A check uses a row per registered target.
+    // A check appends up to 128 signed offers after the installed targets.
+    // The input count stays unchanged. Offset 4144 holds the number of offers.
     internal const int Header=8192,Stride=4160,MaxTargets=129;
     static string ReadId(MemoryMappedViewAccessor view,int offset){
         var bytes=new byte[32];view.ReadArray(offset+4100,bytes,0,32);
@@ -258,7 +211,22 @@ static class Worker {
         int count=view.ReadInt32(4140);
         if(count<1 || count>MaxTargets)throw new InvalidDataException();
         var entries=feed.Load(op==2);
-        for(int i=0;i<count;i++){
+        Put(view,4152,feed.Snapshot);
+        var local=new HashSet<string>(StringComparer.OrdinalIgnoreCase){VersionCatalog.Loader};
+        for(int i=1;i<count;i++){
+            int offset=Header+i*Stride;
+            if(view.ReadInt32(offset+4132)<=0)throw new InvalidDataException();
+            local.Add(ReadId(view,offset));
+        }
+        int total=count;
+        foreach(var info in entries.Values.OrderBy(x=>x.product,StringComparer.Ordinal)){
+            if(local.Contains(info.product))continue;
+            int offset=Header+total++*Stride;
+            Put(view,offset+4100,info.product);
+            view.Write(offset+4132,0);
+        }
+        view.Write(4144,total-count);
+        for(int i=0;i<total;i++){
             int offset=Header+i*Stride;
             string id=ReadId(view,offset);
             int installed=view.ReadInt32(offset+4132);
@@ -273,44 +241,26 @@ static class Worker {
         }
         return 1;
     }
-    public static int Main(string[] args){
+    [STAThread] public static int Main(string[] args){
         try{
-            if(args.Length==3 && args[0]=="--remove")return RemoveLoader(Int32.Parse(args[1]),args[2]);
+            if(args.Length==3 && args[0]=="--batch")return Receive(Int32.Parse(args[1]),args[2]);
             if(args.Length!=2)return 5;
             int pid=Int32.Parse(args[0]), op=Int32.Parse(args[1]);
-            if(op<1||op>6)return 5;
+            if(op==8)return Receive(pid,null);
+            if(op<1||op>3)return 5;
             using(var map=MemoryMappedFile.OpenExisting(@"Local\C5ML.Update."+pid))
-            using(var view=map.CreateViewAccessor(0,0)){
-                string local=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NetModLoader");
-                string root=Path.Combine(local,"Updates");
-                ReleaseFeed feed=null;
-                if(op<=4){
-                    if(String.IsNullOrEmpty(Channel.Repo))return 6;
-                    feed=new ReleaseFeed(root,Channel.Repo,Channel.Public,Channel.Modules,Update.Fetch);
-                    if(op<=2)return CheckAll(view,feed,op,Channel.Version,Channel.Modules);
-                }
+            using(var view=map.CreateViewAccessor()){
+                if(String.IsNullOrEmpty(Channel.Repo))return 6;
+                var feed=LocalFeed();
+                if(op<=2)return CheckAll(view,feed,op,Channel.Version,Channel.Modules);
                 string id=ReadId(view,0);
                 int installed=view.ReadInt32(4132);
-                if(op==6){
-                    if(id.Length!=0 || installed!=0)return 5;
-                    StartRemoval(pid);
-                    return 4;
-                }
-                ModulePackage package=null;
-                if(id.Length!=0){
-                    string docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                    if(String.IsNullOrEmpty(docs))return 5;
-                    package=new ModulePackage(id,installed,Channel.Modules,
-                        Path.Combine(docs,@"My Games\Sid Meier's Civilization 5"),Path.Combine(local,"Backups","Modules"));
-                }
-                if(op==5){
-                    if(package==null)return 5;
-                    FinishModule(package,null,pid,view);return 4;
-                }
+                var package=id.Length==0?null:new ModulePackage(id,installed,Channel.Modules,".",".");
                 var u=new Update(feed,package==null?Channel.Version:installed.ToString(),package==null?null:id);
-                byte[] before=new byte[16];view.ReadArray(4,before,0,16);
-                return u.Run(op,Encoding.ASCII.GetString(before).TrimEnd('\0'),n=>view.Write(0,n),x=>Show(view,0,x),
-                    path=>StartSetup(path,pid),package,next=>FinishModule(package,next,pid,view));
+                return u.Run(3,ReadText(view,4,16),n=>{
+                    if(view.ReadByte(4148)!=0)throw new OperationCanceledException();
+                    view.Write(0,n);
+                },x=>{},null,package,null,feed.Pinned(ReadText(view,4152,64)));
             }
         }catch(GameRunningException){return 8;}catch(InvalidDataException){return 7;}catch(CryptographicException){return 7;}catch(Exception){return 5;}
     }

@@ -28,6 +28,17 @@ static class UpdateTests {
         try{f();}catch(T){return;}throw new Exception("Expected "+typeof(T).Name);
     }
     public static void Run(string root,string game,string other,string docs,string backups,string output){
+        var selfPath=typeof(UpdateTests).Assembly.Location;
+        foreach(int result in new[]{0,1}){
+            using(var queue=MemoryMappedFile.CreateNew(null,32))
+            using(var view=queue.CreateViewAccessor())
+            using(var child=Process.Start(new ProcessStartInfo(selfPath,"--fixture-exit "+result){UseShellExecute=false,CreateNoWindow=true})){
+                view.Write(8,1);
+                Check(Worker.AwaitExit(child,view,10000)==(result==0),"reject abnormal exit");
+                view.Write(8,2);
+                Check(!Worker.AwaitExit(child,view,1000),"reject revoked exit");
+            }
+        }
         const string fixtureVersion="0.0.0";
         Engine.Apply(Engine.Inspect(game,docs),Mode.Install,backups,null);
         Engine.Apply(Engine.Inspect(other,docs),Mode.Install,backups,null);
@@ -42,7 +53,7 @@ static class UpdateTests {
         using(var key=new ECDsaCng(256)){
             key.HashAlgorithm=CngAlgorithm.Sha256;
             string pub=Convert.ToBase64String(key.Key.Export(CngKeyBlobFormat.EccPublicBlob));
-            byte[] exe=File.ReadAllBytes(Path.Combine(output,Update.SetupName));
+            byte[] exe=File.ReadAllBytes(Path.Combine(output,String.IsNullOrEmpty(Channel.Repo)?"NetModLoaderSetup-Dev.exe":Update.SetupName));
             var meta=new ReleaseInfo{product="NetModLoader",version=Engine.Release,size=exe.Length,sha256=Engine.Sha(exe),notes="Test",notesRu="Тест"};
             byte[] json=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(meta));
             byte[] sig=key.SignData(json);
@@ -86,7 +97,13 @@ static class UpdateTests {
                 Check(view.ReadInt32(first)==2 && view.ReadInt32(first+Worker.Stride)==2 &&
                     view.ReadInt32(first+128*Worker.Stride)==9,"batch states");
                 Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1,"shared batch cache");
-                Check(Worker.CheckAll(view,feed,2,fixtureVersion,pin)==1 && hits==2,"manual refresh all");
+                Check(Worker.CheckAll(view,feed,2,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4144)==0,"manual refresh all");
+                view.Write(4140,1);
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4144)==1,"discover missing module");
+                int offer=Worker.Header+Worker.Stride;
+                byte[] product=new byte[32];view.ReadArray(offer+4100,product,0,32);
+                Check(view.ReadInt32(offer+4096)==2 && view.ReadInt32(offer+4132)==0 &&
+                    Encoding.ASCII.GetString(product).TrimEnd('\0')=="HostGuard","offer metadata");
             }
             Action<ReleaseInfo> show=x=>Check(x.notesRu=="Тест","notes");
             Action<string> block=path=>{throw new Exception("unrequested launch");};
@@ -135,7 +152,7 @@ static class UpdateTests {
             })==4 && launches==1,"handoff");
         }
         Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Healthy,"both installations healthy");
-        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml"})
+        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua"})
             File.Copy(target.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
         var removal=Engine.Inspect(other,docs);
         string backup=Engine.CreateBackup(removal,backups);

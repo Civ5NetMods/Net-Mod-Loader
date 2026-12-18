@@ -1,9 +1,29 @@
-// A target is registered only from a signed catalog record. Lua passes a
+// Installed targets come from signed records. Offers come from the verified release feed. Lua passes a
 // numeric handle, never a path, URL, command line or installation directory.
-typedef struct {char id[32],version[16]; U installed,state;} Target;
+typedef struct {char id[32],version[16]; U installed,state,present,pending; char chosen[16],digest[64];} Target;
 enum {HEADER=8192, STRIDE=4160, MAX_TARGETS=129};
-static Target targets[MAX_TARGETS];
+static Target targets[MAX_TARGETS*2-1];
+enum {SLOTS=MAX_TARGETS*2-1, JOB_SIZE=120};
 static U targetCount,active;
+static B catalogDigest[64];
+API U __stdcall WaitForSingleObject(Handle,U);
+API U __stdcall GetProcessId(Handle);
+API Handle __stdcall CreateMutexW(Handle,int,const W*);
+SYS ReleaseMutex(Handle);
+// A newly launched copy must not read a half-written MODS directory.
+static int collectWhenIdle(VM *L,Crypto *c,U *rejected){
+    Handle gate=CreateMutexW(0,0,L"Local\\NetModLoader.Setup.1");
+    if(!gate)return 0;
+    U state=WaitForSingleObject(gate,15000);
+    int ok=0;
+    if(state==0||state==128){
+        ok=collect(L,c,rejected);
+        ReleaseMutex(gate);
+    }
+    CloseHandle(gate);
+    return ok;
+}
+
 static U registerModule(U installed){
     U i,j;
     for(i=1;i<=targetCount;i++){
@@ -27,7 +47,28 @@ SYS CreateProcessW(const W*,W*,Handle,Handle,int,U,Handle,const W*,void*,void*);
 SYS GetExitCodeProcess(Handle,U*);
 extern B __ImageBase;
 static Handle process,mapping;
-static B *view;
+static B *view,*exitView;
+static Handle exitMap;
+static void storeNumber(B *dst,U n){
+    for(U i=0;i<4;i++)dst[i]=(B)(n>>(8*i));
+}
+static U writeQueue(B *dst){
+    U count=0;
+    for(U t=0;t<SLOTS;t++){
+        Target *a=targets+t;
+        if(!a->pending)continue;
+        if(dst){
+            B *r=dst+32+count*JOB_SIZE;
+            storeNumber(r,a->pending);storeNumber(r+4,a->installed);
+            for(U i=0;i<32;i++)r[8+i]=(B)a->id[i];
+            for(U i=0;i<16;i++)r[40+i]=(B)a->chosen[i];
+            for(U i=0;i<64;i++)r[56+i]=(B)a->digest[i];
+        }
+        count++;
+    }
+    if(dst)storeNumber(dst,count);
+    return count;
+}
 static W worker[LIMIT],cwd[LIMIT],cmd[LIMIT];
 static char enNotes[2016],ruNotes[2048];
 static U result,operation;
@@ -44,7 +85,7 @@ static void releaseMap(void){
 static int launch(U op){
     W id[12],name[LIMIT/2];U i=0;
     decimal(id,GetCurrentProcessId());
-    const W *prefix=L"Local\\C5ML.Update.";
+    const W *prefix=op==8?L"Local\\C5ML.Queue.":L"Local\\C5ML.Update.";
     for(;prefix[i];i++)name[i]=prefix[i];
     for(U j=0;id[j];j++)name[i++]=id[j];
     name[i]=0;
@@ -63,13 +104,14 @@ static int launch(U op){
         BCryptCloseAlgorithmProvider(provider,0);
     }
     if(ok){
-        U size=HEADER+(op<=2?(targetCount+1)*STRIDE:0);
+        U size=op==8?32+SLOTS*JOB_SIZE:HEADER+(op<=2?(targetCount+MAX_TARGETS)*STRIDE:0);
         mapping=CreateFileMappingW(BAD,0,4,0,size,name);
         ok=mapping&&GetLastError()!=183;
         if(ok){view=MapViewOfFile(mapping,6,0,0,size);ok=view!=0;}
     }
     if(ok){
-        if(op<=2){
+        if(op==8)writeQueue(view);
+        else if(op<=2){
             view[4140]=(B)(targetCount+1);
             for(U t=0;t<=targetCount;t++){
                 B *row=view+HEADER+t*STRIDE;
@@ -77,9 +119,13 @@ static int launch(U op){
                 for(i=0;i<4;i++)row[4132+i]=(B)(targets[t].installed>>(8*i));
             }
         }
-        for(i=0;i<16;i++)view[4+i]=(B)targets[active].version[i];
-        for(i=0;i<32;i++)view[4100+i]=(B)targets[active].id[i];
-        for(i=0;i<4;i++)view[4132+i]=(B)(targets[active].installed>>(8*i));
+        if(op==3){
+            Target *a=targets+active;
+            for(i=0;i<16;i++)view[4+i]=(B)a->chosen[i];
+            for(i=0;i<32;i++)view[4100+i]=(B)a->id[i];
+            storeNumber(view+4132,a->installed);
+            for(i=0;i<64;i++)view[4152+i]=(B)a->digest[i];
+        }
         concat(cmd,L"C5MLUpdate.exe ",id,L" ");
         i=0;while(cmd[i])i++;
         cmd[i++]=(W)('0'+op);cmd[i]=0;
@@ -91,6 +137,34 @@ static int launch(U op){
     if(!ok)releaseMap();
     return ok;
 }
+// The exit handoff uses a separate mapping even during a download.
+// Commit only once the worker has opened the game process and read the complete queue.
+static int confirmExit(U russian){
+    if(exitMap||!writeQueue(0))return 1;
+    Handle oldProcess=process,oldMap=mapping;
+    B *oldView=view;U oldOp=operation;
+    process=mapping=0;view=0;
+    int ok=launch(8);
+    if(ok){
+        volatile B *ack=view+4;
+        for(U i=0;i<500&&!*ack;i++){
+            if(WaitForSingleObject(process,20)==0)break;
+        }
+        ok=*ack==1;
+        CloseHandle(process);
+        if(ok){
+            exitMap=mapping;exitView=view;
+            if(oldView&&oldProcess){
+                oldView[4148]=1;
+                storeNumber(exitView+16,GetProcessId(oldProcess));
+            }
+            exitView[12]=(B)russian;
+            exitView[8]=1;
+        }else releaseMap();
+    }
+    process=oldProcess;mapping=oldMap;view=oldView;operation=oldOp;
+    return ok;
+}
 static void copyField(char *target,U size,U offset){
     for(U i=0;i<size-1;i++)target[i]=(char)view[offset+i];
     target[size-1]=0;
@@ -99,13 +173,36 @@ static void pushBatch(VM *L){
     lua_createtable(L,0,3);
     integer(L,"state",result);integer(L,"target",0);
     lua_pushstring(L,"items");lua_createtable(L,targetCount,1);
-    for(U t=0;t<=targetCount;t++){
-        U offset=HEADER+t*STRIDE;
+    U offerCount=result==1?num(view+4144):0;
+    if(result==1)for(U i=0;i<64;i++)catalogDigest[i]=view[4152+i];
+    for(U t=MAX_TARGETS;t<SLOTS;t++)targets[t].present=0;
+    if(offerCount>=MAX_TARGETS)offerCount=0;
+    for(U row=0;row<=targetCount+offerCount;row++){
+        U offset=HEADER+row*STRIDE;
+        // Keep registered handles stable even when the offer list changes.
+        U t=row;
+        if(row>targetCount){
+            U freeSlot=SLOTS;
+            for(t=MAX_TARGETS;t<SLOTS;t++){
+                if(targets[t].present)continue;
+                if(!targets[t].pending){if(freeSlot==SLOTS)freeSlot=t;continue;}
+                U i=0;
+                while(i<32&&(B)targets[t].id[i]==view[offset+4100+i])i++;
+                if(i==32)break;
+            }
+            if(t==SLOTS)t=freeSlot;
+            if(t==SLOTS)continue;
+            targets[t].present=1;
+        }
         U state=result==1?num(view+offset+4096):result;
         if(!state||state==4||state>9)state=5;
         targets[t].state=state;
         lua_createtable(L,0,4);
         integer(L,"state",state);
+        if(t>=MAX_TARGETS){
+            copyField(targets[t].id,32,offset+4100);
+            str(L,"id",targets[t].id);
+        }
         if(state==1||state==2||state==3){
             copyField(targets[t].version,16,offset+4);
             copyField(enNotes,sizeof enNotes,offset+32);
@@ -116,36 +213,57 @@ static void pushBatch(VM *L){
     }
     lua_rawset(L,-3);
 }
-// 0 poll, 1 cached check, 2 refresh, 3 download, 4 update, 5 remove module, 6 remove loader.
+// 4 enqueue a signed release, 5/6 remove module/loader, 7 undo, 8 confirm exit, 9 revoke.
+static int schedule(U op,U t){
+
+    if(op==9){
+        if(exitMap){
+            exitView[8]=2;UnmapViewOfFile(exitView);CloseHandle(exitMap);exitMap=0;exitView=0;
+        }
+        return 1;
+    }
+    if(exitMap||op>7)return 0;
+    Target *a=targets+t;
+    if(op==7){
+        if(operation==3&&active==t&&view)view[4148]=1;
+        a->pending=0;
+        return 1;
+    }
+    if(a->pending)return 0;
+    if(op==4){
+        if(targets[0].pending==6||(a->state!=2&&a->state!=3))return 0;
+        for(U i=0;i<16;i++)a->chosen[i]=a->version[i];
+        for(U i=0;i<64;i++)a->digest[i]=(char)catalogDigest[i];
+    }else if(op==5){
+        if(!t||t>=MAX_TARGETS)return 0;
+    }else{
+        if(t)return 0;
+        for(U i=0;i<SLOTS;i++)if(targets[i].pending==4)return 0;
+    }
+    a->pending=op;
+    return 1;
+}
+// 0 poll, 1 cached check, 2 refresh, 3 download a queued package.
 static int update(VM *L){
     U op=(U)lua_tointeger(L,1),t=(U)lua_tointeger(L,2),code=5;
-    if(t>targetCount||op>6||((op==1||op==2)&&t)||(op==5&&!t)||(op==6&&t))return 0;
+    if(t>=SLOTS||(t>targetCount&&(t<MAX_TARGETS||(!targets[t].present&&!targets[t].pending))))return 0;
+    if(op==8){lua_pushinteger(L,!t&&confirmExit(lua_tointeger(L,3)==1));return 1;}
+    if(op>=4){lua_pushinteger(L,schedule(op,t));return 1;}
+    if((op==1||op==2)&&t)return 0;
     if(process&&(!GetExitCodeProcess(process,&code)||code!=259)){
         result=code>=1&&code<=9?code:5;
-        if(operation==1||operation==2){
-            pushBatch(L);
-            CloseHandle(process);process=0;releaseMap();operation=0;
-            return 1;
-        }
-        targets[active].state=result;
-        if(result<=4){
-            copyField(targets[active].version,16,4);
-            copyField(enNotes,sizeof enNotes,32);
-            copyField(ruNotes,sizeof ruNotes,2048);
-        }
+        int batch=operation<=2;
+        if(batch)pushBatch(L);
+        else if(result==3&&targets[active].pending==4)targets[active].state=3;
         CloseHandle(process);process=0;releaseMap();operation=0;
+        if(batch)return 1;
     }
-    U prior=targets[t].state;
-    if(!process&&op&&result!=4){
+    if(!process&&op){
         active=t;
-        if(!(op==1||op==2||op==5||op==6||(op==3&&prior==2)||(op==4&&prior==3))||!launch(op)){
-            result=5;targets[t].state=5;
-        }
+        if((op==3&&targets[t].pending!=4)||!launch(op))result=5;
     }
-    U state=process?(view&&num(view+4096)==1?4:0):result;
-    lua_createtable(L,0,7);
-    integer(L,"state",state);integer(L,"op",operation);integer(L,"target",active);
+    lua_createtable(L,0,4);
+    integer(L,"state",process?0:result);integer(L,"op",operation);integer(L,"target",active);
     integer(L,"progress",view?num(view):0);
-    str(L,"version",targets[active].version);str(L,"notes",enNotes);str(L,"notesRu",ruNotes);
     return 1;
 }

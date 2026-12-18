@@ -6,11 +6,16 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Security.Cryptography;
 
+sealed class NewerLoaderException : InvalidOperationException {
+    public NewerLoaderException(Version version):base(Engine.T("Уже установлена более новая версия "+version+". Используйте её установщик.",
+        "A newer version "+version+" is installed. Use its installer.")){}
+}
+
 enum Mode { Install, Repair, Update, Remove }
 sealed class Plan {
     public string Game,Profile,Version;
     public Mode Mode;
-    public bool Healthy;
+    public bool Healthy,OtherChannel;
     public readonly Dictionary<string,byte[]> Remaining=new Dictionary<string,byte[]>();
     public Dictionary<string,byte[]> Before,After;
     public string Location(string name){return Path.Combine(name.StartsWith("MODS\\")?Profile:Game,name);}
@@ -111,14 +116,15 @@ static partial class Engine {
         if(managed){
             string body=Utf.GetString(p.Before[receipt]);
             Owned(body.StartsWith(Marker,StringComparison.Ordinal) && Version.TryParse(body.Substring(Marker.Length).Trim(),out v),p.Location(receipt));
-            Check(v<=new Version(Release),"Уже установлена более новая версия "+v+". Используйте её установщик.",
-                "A newer version "+v+" is installed. Use its installer.");
+            if(v>new Version(Release))throw new NewerLoaderException(v);
         }else{
             Owned(!p.Before.Any(x=>x.Key.StartsWith(DLC) && x.Value!=null),p.Location(DLC));
         }
         SharedHelper(p,managed);
         p.Version=managed?v.ToString():null;
         p.Mode=!managed?Mode.Install:v<new Version(Release)?Mode.Update:Mode.Repair;
+        // Older receipts contain only a version. The generated menu records whether the catalog is enabled.
+        if(managed)p.OtherChannel=Has(p,DLC+@"\UI\MainMenu.lua","local configured="+(String.IsNullOrEmpty(Channel.Repo)?"true":"false"));
         p.Healthy=p.Mode==Mode.Repair && p.After.All(x=>Same(p.Before[x.Key],x.Value));
         return p;
     }

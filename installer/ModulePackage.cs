@@ -27,7 +27,7 @@ public sealed class ModulePackage {
     string folder;
     static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid or changed module package");}
     public ModulePackage(string id,int version,string key,string profile,string backups){
-        Require(Regex.IsMatch(id,@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z") && version>0);
+        Require(Regex.IsMatch(id,@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z") && version>=0);
         this.id=id;this.current=version;this.key=key;
         this.mods=Path.Combine(profile,"MODS");this.backups=backups;
     }
@@ -155,7 +155,29 @@ public sealed class ModulePackage {
         }
         VerifyFiles(files,current,false);
     }
+    public bool Installing {get{return current==0;}}
+    void PrepareInstall(Dictionary<string,byte[]> next){
+        Require(next!=null && next.ContainsKey(Record));
+        int version=BitConverter.ToInt32(next[Record],4);
+        Require(version>0);
+        VerifyFiles(next,version,true);
+        // Derive the folder from the verified product ID, never from ZIP paths or Lua.
+        string name=Regex.Replace(id,@"(?<=[a-z0-9])(?=[A-Z])"," ");
+        Require(!Regex.IsMatch(name,@"\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z",RegexOptions.IgnoreCase));
+        folder=Path.Combine(mods,name);
+        Safe(folder);
+        Require(!File.Exists(folder) && (!Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any()));
+        if(!Directory.Exists(mods))return;
+        foreach(var dir in Directory.GetDirectories(mods)){
+            if(Path.GetFileName(dir).StartsWith(".") || (File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+            string file=Path.Combine(dir,Record);
+            if(!File.Exists(file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0 || new FileInfo(file).Length!=372)continue;
+            byte[] record=Read(file,372);
+            Require(!String.Equals(Encoding.ASCII.GetString(record,20,id.Length+1),id+"\0",StringComparison.OrdinalIgnoreCase));
+        }
+    }
     public void Prepare(Dictionary<string,byte[]> next){
+        if(Installing){PrepareInstall(next);return;}
         Locate();
         if(next==null)return;
         string info=id+".modinfo";
@@ -183,8 +205,16 @@ public sealed class ModulePackage {
         Require(folder==fresh.folder && files.Count==fresh.files.Count &&
             files.All(x=>fresh.files.ContainsKey(x.Key) && x.Value.SequenceEqual(fresh.files[x.Key])));
         var target=next??new Dictionary<string,byte[]>();
-        string backup=Path.Combine(backups,Guid.NewGuid().ToString("N"),Path.GetFileName(folder));
-        Safe(backup);Directory.CreateDirectory(backup);
+        bool created=Installing && !Directory.Exists(folder);
+        string backup=null;
+        if(Installing){
+            Directory.CreateDirectory(folder);
+            Safe(folder);
+            Require(!Directory.EnumerateFileSystemEntries(folder).Any());
+        }else{
+            backup=Path.Combine(backups,Guid.NewGuid().ToString("N"),Path.GetFileName(folder));
+            Safe(backup);Directory.CreateDirectory(backup);
+        }
         foreach(var pair in files){
             string dest=Path.Combine(backup,pair.Key);
             Write(dest,pair.Value,null);
@@ -214,6 +244,7 @@ public sealed class ModulePackage {
                 files.TryGetValue(name,out before);target.TryGetValue(name,out after);
                 try{Write(Path.Combine(folder,name),before,after);}catch{restored=false;}
             }
+            if(created)try{Directory.Delete(folder,false);}catch(IOException){restored=false;}
             throw new IOException((restored?"Rolled back. ":"Incomplete rollback. ")+backup,error);
         }
     }

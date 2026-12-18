@@ -174,7 +174,11 @@ __declspec(dllexport) int luaopen_C5MLCatalog(VM *L){
     if(BCryptOpenAlgorithmProvider(&c.hash,shaName,0,0)>=0&&
        BCryptOpenAlgorithmProvider(&algorithm,alg,0,0)>=0&&
        BCryptImportKeyPair(algorithm,0,blob,&c.key,publicKey,sizeof publicKey,0)>=0)
+#ifdef CML_UPDATES
+        ok=collectWhenIdle(L,&c,&rejected);
+#else
         ok=collect(L,&c,&rejected);
+#endif
     if(c.key)BCryptDestroyKey(c.key);
     if(algorithm)BCryptCloseAlgorithmProvider(algorithm,0);
     if(c.hash)BCryptCloseAlgorithmProvider(c.hash,0);

@@ -18,28 +18,59 @@ class Tests {
     static void Put(string path,string content){
         Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path,content);
     }
-    static void Screenshot(Plan p,string file,bool ru){
-        var ui=new Setup(p.Profile,new[]{p.Game});
-        ui.Translate(ru);
-        var content=(FrameworkElement)ui.Window.Content;
-        content.Measure(new Size(710,540));content.Arrange(new Rect(0,0,710,540));content.UpdateLayout();
-        var check=(Button)ui.Window.FindName("Check");
-        var main=(Button)ui.Window.FindName("Main");
-        var remove=(Button)ui.Window.FindName("Remove");
-        check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    static Button ButtonOf(Setup ui,string id){return (Button)ui.Window.FindName(id);}
+    static bool Visible(Setup ui,string id){return ((UIElement)ui.Window.FindName(id)).Visibility==Visibility.Visible;}
+    static void Click(Setup ui,string id){
+        Assert(Visible(ui,id) && ButtonOf(ui,id).IsEnabled,"Unavailable "+id);
+        ButtonOf(ui,id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+    static void WaitFor(Setup ui,string caption){
         var loop=new DispatcherFrame();
         var poll=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
         var start=DateTime.UtcNow;
         poll.Tick+=delegate{
-            if(main.IsEnabled || (DateTime.UtcNow-start).TotalSeconds>8)loop.Continue=false;
+            if(Visible(ui,"Main") || (DateTime.UtcNow-start).TotalSeconds>12)loop.Continue=false;
         };
-        poll.Start();Dispatcher.PushFrame(loop);poll.Stop();content.UpdateLayout();
-        Assert(ui.Window.Title.Contains("Net Mod Loader"),"installer title");
-        Assert(main.IsEnabled,"Main disabled "+((TextBox)ui.Window.FindName("Details")).Text);
-        Assert((remove.Visibility==Visibility.Visible)==(p.Version!=null),"Remove visibility");
-        var bitmap=new RenderTargetBitmap(710,540,96,96,PixelFormats.Pbgra32);
+        poll.Start();Dispatcher.PushFrame(loop);poll.Stop();
+        Assert(Visible(ui,"Main") && (string)ButtonOf(ui,"Main").Content==caption,
+            "Expected "+caption+", got "+ButtonOf(ui,"Main").Content+" "+((TextBlock)ui.Window.FindName("Details")).Text);
+    }
+    static void Render(Setup ui,string file){
+        var content=(FrameworkElement)ui.Window.Content;
+        content.Measure(new Size(680,402));content.Arrange(new Rect(0,0,680,402));content.UpdateLayout();
+        var bitmap=new RenderTargetBitmap(680,402,96,96,PixelFormats.Pbgra32);
         bitmap.Render(content);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using(var stream=File.Create(file))encoder.Save(stream);
+    }
+    static Setup Screen(Plan p,string caption,bool ru=true){
+        var ui=new Setup(p.Profile,new[]{p.Game});
+        ui.Translate(ru);ui.Scan();WaitFor(ui,caption);
+        Assert(ui.Window.Title.Contains("Net Mod Loader"),"installer title");
+        Assert(ui.Window.FindName("Check")==null && ui.Window.FindName("Docs")==null && !Visible(ui,"Games"),"compact UI");
+        Assert(Visible(ui,"Remove")== (p.Version!=null),"Remove visibility");
+        Assert(((TextBlock)ui.Window.FindName("Tagline")).Text.Contains(ru?"Тестовая":"Dev build")==String.IsNullOrEmpty(Channel.Repo),"build label");
+        return ui;
+    }
+    static void Finish(Setup ui){
+        Click(ui,"Main");
+        Assert(!Visible(ui,"Footer") && Visible(ui,"Progress"),"running");
+        WaitFor(ui,"Завершить");
+        Assert(!Visible(ui,"Remove") && !Visible(ui,"Cancel") && !Visible(ui,"Folder") && !Visible(ui,"Languages"),"finish only");
+    }
+    static void SetupFlow(Plan p,string output){
+        var ui=Screen(p,"Установить");
+        Render(ui,Path.Combine(output,"ru.png"));
+        Finish(ui);Render(ui,Path.Combine(output,"finish.png"));
+        Assert(Engine.Inspect(p.Game,p.Profile).Healthy,"UI installation");
+        ui=Screen(Engine.Inspect(p.Game,p.Profile),"Закрыть");
+        Assert((string)ButtonOf(ui,"Remove").Content=="Удалить текущий","uninstall caption");
+        Click(ui,"Remove");WaitFor(ui,"Удалить текущий");
+        Assert(Visible(ui,"Cancel") && !Visible(ui,"Remove"),"confirm uninstall");
+        Render(ui,Path.Combine(output,"confirm.png"));
+        Click(ui,"Cancel");WaitFor(ui,"Закрыть");
+        Click(ui,"Remove");Finish(ui);
+        Assert(Engine.Inspect(p.Game,p.Profile).Version==null,"UI uninstall");
+        Engine.Russian=false;
     }
     static void Fixture(string g,string source){
         Put(Path.Combine(g,"CivilizationV_DX11.exe"),"placeholder");
@@ -50,6 +81,7 @@ class Tests {
         }
     }
     [STAThread] public static int Main(string[] args){
+        if(args.Length==2&&args[0]=="--fixture-exit")return Int32.Parse(args[1]);
         if(args.Length>0 && (args[0]=="--fixture-wait" || args[0]=="--update"))return UpdateTests.Child(args);
         try{Test(args);return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
@@ -95,7 +127,7 @@ class Tests {
         };
         Func<Plan> inspect=()=>Engine.Inspect(game,docs);
         var fresh=inspect();Assert(fresh.Mode==Mode.Install,"fresh");
-        Screenshot(fresh,Path.Combine(output,"ru.png"),true);Engine.Russian=false;
+        SetupFlow(fresh,output);
         string catalog=fresh.Location(Engine.DLC+"\\"+Engine.Lib);
         string helper=fresh.Location(Engine.Helper+@"\Action.lua");
         string receipt=fresh.Location(Engine.DLC+"\\"+Engine.Receipt);
@@ -104,7 +136,16 @@ class Tests {
         Assert(inspect().Mode==Mode.Install && !File.Exists(helper),"install rollback");
         Engine.Apply(inspect(),Mode.Install,backups,null);
         Assert(inspect().Healthy && File.ReadAllText(helper).Contains(catalog),"installed and path");
-        Screenshot(inspect(),Path.Combine(output,"en.png"),false);
+        string texture=fresh.Location(Engine.DLC+@"\UI\C5MLToggle.dds");
+        byte[] dds=File.ReadAllBytes(texture);
+        Assert(dds.Length==128+64*64*4 && BitConverter.ToUInt32(dds,0)==0x20534444 &&
+            BitConverter.ToInt32(dds,12)==64 && BitConverter.ToInt32(dds,16)==64,"toggle DDS");
+        Func<int,int,int> pixel=(x,y)=>128+(64*y+x)*4;
+        Assert(dds[pixel(4,0)+3]==0 && dds[pixel(4,32)+3]==0 &&
+            dds[pixel(43,16)]>240 && dds[pixel(21,48)]>240 &&
+            dds[pixel(21,16)+1]>dds[pixel(21,16)+2]+60 &&
+            Math.Abs(dds[pixel(43,48)]-dds[pixel(43,48)+2])<24,"toggle on/off positions");
+        Render(Screen(inspect(),"Close",false),Path.Combine(output,"en.png"));
         byte[] firstReceipt=File.ReadAllBytes(receipt);
         string info=fresh.Location(Engine.Helper+"\\"+Engine.Info);
         Assert(File.ReadAllText(info).Contains("<Name>Net Mod Loader</Name>") &&
@@ -142,24 +183,26 @@ class Tests {
         Engine.Apply(inspect(),Mode.Repair,backups,null);
         string receiptText=File.ReadAllText(receipt);
         Put(receipt,receiptText.Replace(Engine.Release,"99999.0.0"));Reject(()=>inspect(),"newer version");
+        var newer=new Setup(docs,new[]{game});
+        newer.Scan();WaitFor(newer,"Close");Assert(!Visible(newer,"Remove"),"no downgrade");
         Put(receipt,receiptText.Replace(Engine.Release,"0.0.0"));Put(catalog,"old DLL");File.Delete(helper);
-        var old=inspect();Assert(old.Mode==Mode.Update,"update");
+        var old=inspect();Assert(old.Mode==Mode.Update,"update");Screen(old,"Update",false);
         Reject(()=>Engine.Apply(old,Mode.Update,backups,i=>{if(i==100)throw new IOException("test");}),"rolled back");
         Assert(File.ReadAllText(catalog)=="old DLL" && !File.Exists(helper) && inspect().Mode==Mode.Update,"update rollback");
         checkProfile();
         string backup=Engine.Apply(inspect(),Mode.Update,backups,null);
         Assert(File.ReadAllText(Path.Combine(backup,Engine.DLC,Engine.Lib))=="old DLL" && inspect().Healthy,"backup/update");
         checkProfile();
-        var stale=inspect();File.Delete(catalog);
+        var stale=inspect();File.Delete(catalog);File.Delete(texture);
         Reject(()=>Engine.Apply(stale,Mode.Remove,backups,null),"Files changed");
-        Assert(!inspect().Healthy,"damage");
+        Assert(!inspect().Healthy,"damage");Screen(inspect(),"Repair",false);
         Engine.Apply(inspect(),Mode.Repair,backups,null);Assert(inspect().Healthy,"repair");
         checkProfile();
         string foreign=fresh.Location(Engine.DLC+@"\Notes.txt");Put(foreign,"keep");
         Reject(()=>Engine.Apply(inspect(),Mode.Remove,backups,i=>{if(i>=93)throw new IOException("test");}),"rolled back");
         Assert(inspect().Healthy,"uninstall rollback");
         Engine.Apply(inspect(),Mode.Remove,backups,null);
-        Assert(inspect().Mode==Mode.Install && File.ReadAllText(foreign)=="keep","uninstall");
+        Assert(inspect().Mode==Mode.Install && !File.Exists(texture) && File.ReadAllText(foreign)=="keep","uninstall");
         checkProfile();
         foreach(string name in Engine.Screens)Assert(File.ReadAllBytes(Engine.Source(game,name)).SequenceEqual(File.ReadAllBytes(Engine.Source(original,name))),name);
         ModuleTests.Run(root);

@@ -15,9 +15,33 @@ static class Handoff {
     }
     internal static void ApplyTo(Process game,EventWaitHandle ready,string dir,string profile,string backup){
         var plan=Engine.Inspect(dir,profile);
-        Finish(plan,backup,delegate{ready.Set();return game.WaitForExit(120000);});
+        if(game.Handle==IntPtr.Zero)throw new InvalidOperationException();
+        Finish(plan,backup,delegate{ready.Set();return game.WaitForExit(120000)&&game.ExitCode==0;});
+    }
+    // The queue worker runs from a verified backup, outside the installation it replaces.
+    static void Queued(int pid,string profile){
+        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"NetModLoader\Backups");
+        using(var parent=Process.GetProcessById(pid)){
+            string copy=parent.MainModule.FileName;
+            string suffix="\\"+Engine.DLC+@"\C5MLUpdate.exe";
+            if(!copy.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+            string backup=copy.Substring(0,copy.Length-suffix.Length);
+            if(!String.Equals(Path.GetDirectoryName(backup),root,StringComparison.OrdinalIgnoreCase)||
+                !Regex.IsMatch(Path.GetFileName(backup),@"\A[0-9]{8}-[0-9]{6}-[a-f0-9]{32}\z"))throw new InvalidDataException();
+            string dir=Environment.CurrentDirectory;
+            string[] saved=File.ReadAllLines(Path.Combine(backup,"locations.txt"));
+            if(saved.Length!=2||!String.Equals(dir,saved[0],StringComparison.OrdinalIgnoreCase)||
+                !String.Equals(profile,saved[1],StringComparison.OrdinalIgnoreCase)||
+                !File.ReadAllBytes(copy).SequenceEqual(File.ReadAllBytes(dir+suffix)))throw new InvalidDataException();
+            Finish(Engine.Inspect(dir,profile),root,()=>true);
+        }
     }
     public static void Run(string[] args,string profile){
+        if(args.Length==2&&args[0]=="--queued-update"){
+            try{Queued(Int32.Parse(args[1]),profile);}
+            catch(Exception){Environment.ExitCode=1;}
+            return;
+        }
         string title="Net Mod Loader "+Engine.Release;
         try{
             if(args.Length!=3 || args[0]!="--update" || !Regex.IsMatch(args[2],@"\A[a-f0-9]{32}\z"))return;
