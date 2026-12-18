@@ -18,7 +18,7 @@ static class ModuleTests {
         var files=new Dictionary<string,byte[]>();
         var body=new byte[308];
         Utf("CML1").CopyTo(body,0);BitConverter.GetBytes(version).CopyTo(body,4);
-        body[8]=1;body[12]=15;Utf(id).CopyTo(body,20);Utf("Host Guard").CopyTo(body,52);
+        body[8]=1;body[12]=15;Utf(id).CopyTo(body,20);Utf(id=="SampleMod"?"Sample Network Mod":"Host Guard").CopyTo(body,52);
         int offset=148;
         foreach(string name in new[]{"Civ5"+id+".dll","C5ML"+id+"Session.lua","C5ML"+id+"Session.xml","C5ML"+id+"Lobby.lua","C5ML"+id+"Lobby.xml"}){
             files[name]=Utf(name+"/"+version);
@@ -26,13 +26,14 @@ static class ModuleTests {
             offset+=32;
         }
         files["C5ML.module"]=body.Concat(key.SignData(body)).ToArray();
-        files[id+".modinfo"]=Utf("<Mod id=\"080499be-5da3-45a6-a2a8-6356128ba4d3\" version=\""+version+"\"/>");
+        string props=version==1?"":"<Properties><ModuleVersion>"+version+"</ModuleVersion></Properties>";
+        files[id+".modinfo"]=Utf("<Mod id=\"080499be-5da3-45a6-a2a8-6356128ba4d3\" version=\"1\">"+props+"</Mod>");
         return files;
     }
-    static byte[] Zip(Dictionary<string,byte[]> files){
+    static byte[] Zip(Dictionary<string,byte[]> files,string prefix="Host Guard"){
         using(var b=new MemoryStream()){
             using(var archive=new ZipArchive(b,ZipArchiveMode.Create,true))
-                foreach(var f in files)using(var s=archive.CreateEntry("Host Guard/"+f.Key).Open())s.Write(f.Value,0,f.Value.Length);
+                foreach(var f in files)using(var s=archive.CreateEntry(prefix+"/"+f.Key).Open())s.Write(f.Value,0,f.Value.Length);
             return b.ToArray();
         }
     }
@@ -64,7 +65,7 @@ static class ModuleTests {
             view.Write(0,258);Reject(()=>Worker.ReadJobs(view));
         }
         var first=Zip(before);
-        var second=Zip(after);
+        var second=Zip(after,"Host Guard (v 1)");
         var sample=Package(key,"SampleMod",1);
         var another=Zip(sample);
         Func<string,byte[],int,SignedRecord> sign=(id,bytes,v)=>{
@@ -90,19 +91,32 @@ static class ModuleTests {
         catalog=VersionCatalog.Sign(new[]{setup,sign("HostGuard",second,2)},updates);
         feed.Load(true);
         var plan=new Plan{Profile=docs};
-        string host=Path.Combine(docs,@"MODS\Host Guard"),other=Path.Combine(docs,@"MODS\Sample Mod");
+        string host=Path.Combine(docs,@"MODS\Host Guard (v 1)"),other=Path.Combine(docs,@"MODS\Sample Network Mod (v 1)");
         Func<Worker.Job[],Worker.Summary> run=jobs=>Worker.ApplyQueue(jobs,plan,null,backup,pin,()=>feed,(label,value)=>{},()=>{});
         Check(run(new[]{x,y}).Added.Count==2&&downloads==2,"two pinned installs after exit");
         Match(host,before);Match(other,sample);
+        Check(!Directory.Exists(Path.Combine(feed.Root,Engine.Sha(first))) &&
+            !Directory.Exists(Path.Combine(feed.Root,Engine.Sha(another))),"clean successful installs");
         var upgrade=new Worker.Job{Id=a.Id,Op=4,Version="1.0.1",Installed=1,Digest=feed.Snapshot};
         offline=true;
         report=run(new[]{upgrade,b});
         Check(report.Deleted.Count==1&&report.Failed.Count==1&&!Directory.Exists(other),"offline does not block removal");
         Match(host,before);
         offline=false;
+        string folder=Path.Combine(feed.Root,Engine.Sha(second)),zip=Path.Combine(folder,"HostGuard.zip");
+        string dll=Path.Combine(host,"Civ5HostGuard.dll");
+        File.WriteAllText(dll,"changed");
+        Check(run(new[]{upgrade}).Failed.Count==1 && File.ReadAllBytes(zip).SequenceEqual(second),
+            "keep verified download on failed apply");
+        File.WriteAllBytes(dll,before["Civ5HostGuard.dll"]);
+        string sentinel=Path.Combine(folder,"keep.txt");
+        File.WriteAllText(sentinel,"other");
         report=run(new[]{y,upgrade});
-        Check(report.Changed.Count==1&&report.Added.Count==1&&downloads==4,"cache reuse and retry");
+        Check(report.Changed.Count==1&&report.Added.Count==1&&downloads==5,"cache reuse and retry");
+        Check(!File.Exists(zip) && File.ReadAllText(sentinel)=="other" && File.Exists(feed.Cache) &&
+            feed.Pinned(upgrade.Digest).ContainsKey("HostGuard"),"remove only applied archive");
         Match(host,after);
+        Check(!Directory.Exists(Path.Combine(docs,@"MODS\Host Guard (v 2)")),"no duplicate on upgrade");
         a.Installed=2;
         report=run(new[]{a,b});
         Check(report.Deleted.Count==2&&!Directory.Exists(host)&&!Directory.Exists(other),"two real removals");
@@ -131,7 +145,7 @@ static class ModuleTests {
             var mod=new ModulePackage(id,1,pin,docs,backup);
             var repo=ModulePackage.Repository("Civ5NetMods/Net-Mod-Loader",id);
             Check(repo=="Civ5NetMods/Host-Guard","repo");
-            var bytes=Zip(after);
+            var bytes=Zip(after,"Host Guard (v 1)");
             var meta=new ReleaseInfo{product=id,version="2",releaseVersion="1.0.1",size=bytes.Length,sha256=Engine.Sha(bytes),notes="Host notes",notesRu="Тест"};
             var json=Utf(new JavaScriptSerializer().Serialize(meta));var sig=key.SignData(json);
             var loader=new ReleaseInfo{product="NetModLoader",version="1.0.0",size=5,sha256=Engine.Sha(bytes),notes="Test",notesRu="Тест"};
@@ -161,6 +175,14 @@ static class ModuleTests {
             Check(run(4,"1.0.1")==2 && prepared==null,"tampered cache");
             Check(run(3,"1.0.1")==3 && run(4,"1.0.1")==4 && prepared!=null,"verified handoff");
             Reject(()=>mod.Unpack(new MemoryStream(Zip(before)),1));
+            Reject(()=>mod.Unpack(new MemoryStream(Zip(after,"Host Guard (v 2)")),2));
+            string info=Encoding.UTF8.GetString(after[id+".modinfo"]);
+            after[id+".modinfo"]=Utf(info.Replace("version=\"1\"","version=\"2\""));
+            Reject(()=>mod.Unpack(new MemoryStream(Zip(after)),2));
+            after[id+".modinfo"]=Utf(info.Replace(">2<",">3<"));
+            Reject(()=>mod.Unpack(new MemoryStream(Zip(after)),2));
+            after[id+".modinfo"]=Utf(info);
+            Reject(()=>mod.Unpack(new MemoryStream(Zip(after,"Host Guard (v bad)")),2));
             Reject(()=>mod.Unpack(new MemoryStream(Zip(Package(key,"OtherMod",2))),2));
             after["../out.txt"]=Utf("foreign");
             Reject(()=>mod.Unpack(new MemoryStream(Zip(after)),2));after.Remove("../out.txt");
@@ -187,7 +209,7 @@ static class ModuleTests {
             Match(removal.Apply(null,null),after);Match(user,data);
             Check(Directory.GetFiles(folder).Length==1 && File.ReadAllText(Path.Combine(folder,"local.txt"))=="keep","foreign file removed");
             var first=new Update(new ReleaseFeed(cache,"Civ5NetMods/Net-Mod-Loader",pub,pin,fetch),"0",id);
-            var dest=Path.Combine(mods,"Host Guard");
+            var dest=Path.Combine(mods,"Host Guard (v 1)");
             prepared=null;
             Check(first.Run(4,"1.0.1",null,x=>{},null,install,d=>prepared=d)==4 && prepared!=null,"install handoff");
             install.Prepare(prepared);

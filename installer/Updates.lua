@@ -80,7 +80,7 @@
         elseif s.state==7 then return tr("Ошибка проверки","Verification failed")
         else return tr("Ошибка обновления","Update unavailable") end
     end
-    local function draw(s,status,button,label,notes,remove,restore,downloads)
+    local function draw(s,status,button,label,remove,restore,downloads)
         local msg,action=fields(s)
         local gone=removing(s) and true or false
         local blocked=removing(states[loader]) or (q.active and q.active.check)
@@ -89,7 +89,6 @@
         button:SetHide(not action)
         button:SetDisabled(closing() or not action or (not s.job and (not configured or blocked or false)))
         button:SetToolTipString(s.job and msg or tr("Применится при выходе из игры","Applies when you exit the game"))
-        notes:SetHide(s.job~=nil or not hasUpdate(s))
         remove:SetHide(s.spec.offer==true or s.job~=nil)
         local conflict=s.spec==loader and downloads>0
         remove:SetDisabled(not s.managed or closing() or conflict)
@@ -119,14 +118,17 @@
                 tr(". Применятся при выходе из игры.",". Applied when you exit the game."))
         end
         draw(states[loader],Controls.C5MLUpdateStatus,Controls.C5MLUpdate,Controls.C5MLUpdateLabel,
-             Controls.C5MLChanges,Controls.C5MLRemoveLoader,Controls.C5MLRestoreLoader,downloads)
+             Controls.C5MLRemoveLoader,Controls.C5MLRestoreLoader,downloads)
         for i=1,rows do
             local s=at(i)
             if s then
                 local spec=s.spec
                 Controls["C5MLName"..i]:SetText(spec.offer and spec.name.."  v"..tostring(s.job and s.job.version or s.version or "") or
                     spec.name.."  v"..tostring(spec.releaseVersion or spec.version))
-                Controls["C5MLModNotesLabel"..i]:SetText(spec.offer and tr("О моде","About") or tr("Новое","Notes"))
+                Controls["C5MLModNotes"..i]:SetHide(not spec.offer or s.job~=nil or not hasUpdate(s))
+                -- Rows are reused across pages. Offers have the full width up to the right margin.
+                local update=Controls["C5MLModUpdate"..i]
+                update:SetOffsetX(spec.offer and 782 or 604)
                 local hide=spec.offer==true or removing(s) or false
                 Controls["C5MLToggle"..i]:SetHide(hide)
                 Controls["C5MLToggleLabel"..i]:SetHide(hide)
@@ -140,8 +142,8 @@
                         Controls["C5MLState"..i]:SetText(e.next and tr("Вкл после перезапуска","On after restart") or tr("Выкл после перезапуска","Off after restart"))
                     end
                 end
-                draw(s,Controls["C5MLModStatus"..i],Controls["C5MLModUpdate"..i],Controls["C5MLModUpdateLabel"..i],
-                    Controls["C5MLModNotes"..i],Controls["C5MLRemove"..i],Controls["C5MLRestore"..i],downloads)
+                draw(s,Controls["C5MLModStatus"..i],update,Controls["C5MLModUpdateLabel"..i],
+                    Controls["C5MLRemove"..i],Controls["C5MLRestore"..i],downloads)
             end
         end
     end
@@ -268,7 +270,6 @@
     Controls.C5MLLoaderName:SetText(loader.name.."  v"..loader.version)
     Controls.C5MLCurrent:SetText(tr("Статус","Status"))
     Controls.C5MLAfter:SetText(tr("Управление","Actions"))
-    Controls.C5MLChangesLabel:SetText(tr("Новое","Notes"))
     Controls.C5MLApplyLabel:SetText(tr("Применить правки и выйти из игры","Apply changes and exit the game"))
     Controls.C5MLUndoLabel:SetText(tr("Отменить всё","Undo all"))
     Controls.C5MLRemoveLoaderLabel:SetText(tr("Удалить","Remove"))
@@ -294,7 +295,6 @@
         if available and downloads==0 then dialog(states[loader],true) end
     end)
     click(Controls.C5MLRestoreLoader,function() if change(states[loader],7) then render() end end)
-    click(Controls.C5MLChanges,function() dialog(states[loader]) end)
     click(Controls.C5MLDismiss,dismiss)
     click(Controls.C5MLInstall,function()
         if not details or not details.remove then return end
@@ -312,9 +312,10 @@
         local row=i
         Controls["C5MLRemoveLabel"..row]:SetText(tr("Удалить","Remove"))
         Controls["C5MLRestoreLabel"..row]:SetText(tr("Восстановить","Restore"))
+        Controls["C5MLModNotesLabel"..row]:SetText(tr("О моде","About"))
         click(Controls["C5MLModNotes"..row],function()
             local s=at(row)
-            if s and hasUpdate(s) then dialog(s) end
+            if s and s.spec.offer and hasUpdate(s) then dialog(s) end
         end)
         click(Controls["C5MLModUpdate"..row],function() action(at(row)) end)
         click(Controls["C5MLRemove"..row],function() if change(at(row),5) then render() end end)

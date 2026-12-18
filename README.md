@@ -1,6 +1,6 @@
 # Net Mod Loader
 
-[**Скачать / Download Net Mod Loader v0.9.3 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.3/NetModLoaderSetup.exe)
+[**Скачать / Download Net Mod Loader v0.9.4 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.4/NetModLoaderSetup.exe)
 
 Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
 

@@ -58,10 +58,19 @@ class Tests {
         Assert(!Visible(ui,"Remove") && !Visible(ui,"Cancel") && !Visible(ui,"Folder") && !Visible(ui,"Languages"),"finish only");
     }
     static void SetupFlow(Plan p,string output){
+        string workshop=Path.Combine(p.Profile,@"MODS\Net Mod Loader (v 1)");
+        string setup=Path.Combine(workshop,"NetModLoaderSetup.exe");
+        string manifest=Path.Combine(workshop,"NetModLoaderSetup.modinfo");
+        Put(setup,"installer");Put(manifest,"workshop");
         var ui=Screen(p,"Установить");
         Render(ui,Path.Combine(output,"ru.png"));
         Finish(ui);Render(ui,Path.Combine(output,"finish.png"));
         Assert(Engine.Inspect(p.Game,p.Profile).Healthy,"UI installation");
+        string browser=p.Location(Engine.DLC+@"\UI\InstalledPanel.lua");
+        Assert(File.ReadAllText(browser).Contains("cmlVisibleMods(Modding.GetModBrowserInstalledListings())"),
+            "filtered copy of stock mod list");
+        Assert(File.Exists(Path.Combine(workshop,Engine.Info)) && File.Exists(Path.Combine(workshop,"Action.lua")) &&
+            !Directory.Exists(Path.Combine(p.Profile,@"MODS\Net Mod Loader")),"reuse Workshop directory");
         ui=Screen(Engine.Inspect(p.Game,p.Profile),"Закрыть");
         Assert((string)ButtonOf(ui,"Remove").Content=="Удалить текущий","uninstall caption");
         Click(ui,"Remove");WaitFor(ui,"Удалить текущий");
@@ -69,7 +78,10 @@ class Tests {
         Render(ui,Path.Combine(output,"confirm.png"));
         Click(ui,"Cancel");WaitFor(ui,"Закрыть");
         Click(ui,"Remove");Finish(ui);
-        Assert(Engine.Inspect(p.Game,p.Profile).Version==null,"UI uninstall");
+        Assert(Engine.Inspect(p.Game,p.Profile).Version==null && !File.Exists(browser),"UI uninstall restores stock browser");
+        Assert(File.ReadAllText(setup)=="installer" && File.ReadAllText(manifest)=="workshop" &&
+            Directory.GetFiles(workshop).Length==2,"preserve Workshop files");
+        File.Delete(setup);File.Delete(manifest);
         Engine.Russian=false;
     }
     static void Fixture(string g,string source){
@@ -114,10 +126,10 @@ class Tests {
         var preserved=new[]{
             @"ModUserData\Civ5HostGuard-1.db",@"ModUserData\Civ5HostGuardNames-1.db",
             @"ModUserData\Civ5ModLoader-1.db",@"MODS\Other mod\action.lua",
-            @"MODS\Host Guard\Civ5HostGuard.dll",@"MODS\Host Guard\C5ML.module",
-            @"MODS\Host Guard\HostGuard.modinfo",@"MODS\Host Guard\C5MLHostGuardLobby.lua",
-            @"MODS\Host Guard\C5MLHostGuardLobby.xml",@"MODS\Host Guard\C5MLHostGuardSession.lua",
-            @"MODS\Host Guard\C5MLHostGuardSession.xml"
+            @"MODS\Host Guard (v 1)\Civ5HostGuard.dll",@"MODS\Host Guard (v 1)\C5ML.module",
+            @"MODS\Host Guard (v 1)\HostGuard.modinfo",@"MODS\Host Guard (v 1)\C5MLHostGuardLobby.lua",
+            @"MODS\Host Guard (v 1)\C5MLHostGuardLobby.xml",@"MODS\Host Guard (v 1)\C5MLHostGuardSession.lua",
+            @"MODS\Host Guard (v 1)\C5MLHostGuardSession.xml"
         };
         // Treat user databases and independent modules as opaque files.
         foreach(string n in preserved)Put(Path.Combine(docs,n),n);

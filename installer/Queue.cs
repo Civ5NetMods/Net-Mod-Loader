@@ -186,8 +186,14 @@ static partial class Worker {
             };
             if(job.Op==6)FinishRemoval(plan,backups,backup,()=>true);
             else if(job.Op==5)write(null);
-            else if(updates[job].Run(4,job.Version,null,x=>{},path=>RunSetup(path,plan,backup),
-                    package,write,catalogs[job.Digest])!=4)throw new InvalidDataException();
+            else{
+                var update=updates[job];
+                var entries=catalogs[job.Digest];
+                if(update.Run(4,job.Version,null,x=>{},path=>RunSetup(path,plan,backup),
+                    package,write,entries)!=4)throw new InvalidDataException();
+                // Apply returned, or setup exited successfully and the verification handle is closed.
+                update.Discard(entries[job.Loader?VersionCatalog.Loader:job.Id]);
+            }
             progress(job.Name,100);
         });
     }

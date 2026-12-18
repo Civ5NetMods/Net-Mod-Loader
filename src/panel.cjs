@@ -33,14 +33,14 @@ module.exports = function panel(rows) {
   const row=(id,index)=>`<Box ID="C5ML${id}" Anchor="C,T" Offset="0,${84+index*height}" Size="926,${height}" Color="Black.0">`;
   lines.push(
     row('LoaderRow',0),text('LoaderName',26,21,250,20),text('UpdateStatus',stateX,22,212),
-    button('Changes',502,18,96,'ChangesLabel'),button('Update',604,18,196,'UpdateLabel'),
+    button('Update',604,18,196,'UpdateLabel'),
     button('RemoveLoader',806,18,100,'RemoveLoaderLabel'),
     button('RestoreLoader',748,18,158,'RestoreLoaderLabel'),
     divider,'</Box>');
   for (let i=1;i<=rows;i++) lines.push(
     row('Row'+i,i),
     text('Name'+i,26,21,250,20),text('State'+i,stateX,8,212),text('ModStatus'+i,stateX,32,212,16),
-    button('ModNotes'+i,502,18,96,'ModNotesLabel'+i),
+    button('ModNotes'+i,680,18,96,'ModNotesLabel'+i),
     button('ModUpdate'+i,604,18,124,'ModUpdateLabel'+i),
     toggle(i),
     button('Remove'+i,806,18,100,'RemoveLabel'+i),

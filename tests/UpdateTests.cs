@@ -27,6 +27,9 @@ static class UpdateTests {
     static void Reject<T>(Action f) where T:Exception {
         try{f();}catch(T){return;}throw new Exception("Expected "+typeof(T).Name);
     }
+    static string Md5(byte[] data){
+        using(var md5=MD5.Create())return BitConverter.ToString(md5.ComputeHash(data)).Replace("-","");
+    }
     public static void Run(string root,string game,string other,string docs,string backups,string output){
         var selfPath=typeof(UpdateTests).Assembly.Location;
         foreach(int result in new[]{0,1}){
@@ -48,6 +51,29 @@ static class UpdateTests {
         File.WriteAllText(receipt,fixture);
         var plan=Engine.Inspect(other,docs);
         Check(plan.Mode==Mode.Update,"update available");
+        string setupPath=plan.Location(Engine.Helper+"\\"+Update.SetupName);
+        string infoPath=plan.Location(Engine.Helper+@"\NetModLoaderSetup.modinfo");
+        byte[] oldSetup=Encoding.ASCII.GetBytes("old installer");
+        string info="<Mod id=\"cee21563-6b59-45f2-90cf-3fba847c37b1\" version=\"1\">"+
+            "<Properties><Description>Contains NetModLoaderSetup.exe 0.0.0 for manual installation.</Description></Properties>"+
+            "<Files><File md5=\""+Md5(oldSetup)+"\" import=\"0\">NetModLoaderSetup.exe</File></Files></Mod>";
+        File.WriteAllBytes(setupPath,oldSetup);
+        File.WriteAllText(infoPath,info.Replace("cee21563","00000000"));
+        Reject<InvalidOperationException>(()=>Engine.Apply(plan,Mode.Update,backups,null));
+        File.WriteAllText(infoPath,info);
+        File.WriteAllText(setupPath,"foreign");
+        Reject<InvalidOperationException>(()=>Engine.Apply(plan,Mode.Update,backups,null));
+        Check(File.ReadAllText(setupPath)=="foreign","unrelated installer overwritten");
+        File.WriteAllBytes(setupPath,oldSetup);
+        Reject<IOException>(()=>Engine.Apply(plan,Mode.Update,backups,i=>{
+            if(i==100){
+                Check(File.ReadAllBytes(setupPath).SequenceEqual(File.ReadAllBytes(selfPath)) &&
+                    File.ReadAllText(infoPath).Contains(Md5(File.ReadAllBytes(selfPath))),"staged workshop pair");
+                throw new IOException("injected");
+            }
+        }));
+        Check(File.ReadAllBytes(setupPath).SequenceEqual(oldSetup) && File.ReadAllText(infoPath)==info &&
+            File.ReadAllText(receipt)==fixture,"rollback workshop pair and receipt");
         Reject<TimeoutException>(()=>Handoff.Finish(plan,backups,()=>false));
         Check(File.ReadAllText(receipt)==fixture,"timeout changed file");
         using(var key=new ECDsaCng(256)){
@@ -129,6 +155,8 @@ static class UpdateTests {
             Check(run(3)==3 && progress==100 && u.Ready(meta),"verified download");
             File.WriteAllText(u.FileFor(meta),"tampered");Check(run(4)==2,"tamper rejection");
             Check(run(3)==3,"retry");
+            Reject<IOException>(()=>u.Run(4,Engine.Release,null,show,path=>{throw new IOException("setup failed");}));
+            Check(u.Ready(meta),"failed setup keeps installer");
             Check(u.Run(4,Engine.Release,null,show,path=>{
                 launches++;
                 Check(File.ReadAllBytes(path).SequenceEqual(exe),"setup contents");
@@ -150,9 +178,20 @@ static class UpdateTests {
                     Check(child.WaitForExit(5000) && done.WaitOne(15000),"setup after process exit");
                 }
             })==4 && launches==1,"handoff");
+            byte[] updated=File.ReadAllBytes(setupPath);
+            Check(updated.SequenceEqual(File.ReadAllBytes(selfPath)) && File.ReadAllText(infoPath)==
+                info.Replace(Md5(oldSetup),Md5(updated)).Replace("0.0.0",Engine.Release),"refresh Workshop EXE and MD5");
+            using(var locked=File.OpenRead(u.FileFor(meta))){
+                u.Discard(meta);
+                Check(File.Exists(u.FileFor(meta)),"locked cache retained");
+            }
+            Check(flat.Run(1,"",null,show,block)==1 && !Directory.Exists(Path.GetDirectoryName(u.FileFor(meta))) &&
+                File.Exists(feed.Cache),"retry cleanup after old worker releases setup");
+            File.Delete(setupPath);File.Delete(infoPath);
+            Console.WriteLine("PASS Workshop installer refresh, ownership, MD5, rollback and cache cleanup");
         }
         Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Healthy,"both installations healthy");
-        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua"})
+        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua"})
             File.Copy(target.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
         var removal=Engine.Inspect(other,docs);
         string backup=Engine.CreateBackup(removal,backups);

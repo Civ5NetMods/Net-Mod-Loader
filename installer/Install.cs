@@ -4,6 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Xml;
 using System.Security.Cryptography;
 
 sealed class NewerLoaderException : InvalidOperationException {
@@ -23,7 +24,7 @@ sealed class Plan {
 
 static partial class Engine {
     const string Marker="C5ML-Setup/1\n";
-    static void SafePath(string path){
+    internal static void SafePath(string path){
         for(string p=path;!String.IsNullOrEmpty(p);p=Path.GetDirectoryName(p)){
             try{
                 Check((File.GetAttributes(p)&FileAttributes.ReparsePoint)==0,
@@ -97,6 +98,47 @@ static partial class Engine {
             p.After[action]=HelperAction(paths);
             p.After[info]=HelperManifest(p.After[action]);
         }
+    }
+    // Only the updating installer joins the Workshop pair to this transaction.
+    // Install, repair and removal never claim ownership of Steam's files.
+    static void IncludeWorkshopSetup(Plan p){
+#if !ISOLATED_TESTS
+        if(String.IsNullOrEmpty(Channel.Repo))return;
+#endif
+        const string exe=Helper+@"\NetModLoaderSetup.exe",info=Helper+@"\NetModLoaderSetup.modinfo";
+        const string id="cee21563-6b59-45f2-90cf-3fba847c37b1";
+        string manifest=p.Location(info);
+        byte[] xml=Read(manifest);
+        if(xml==null)return; // A standalone installation has no Workshop delivery.
+        var doc=new XmlDocument{XmlResolver=null,PreserveWhitespace=true};
+        using(var reader=XmlReader.Create(new MemoryStream(xml),new XmlReaderSettings{
+            DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=1048576}))doc.Load(reader);
+        var root=doc.DocumentElement;
+        Owned(root!=null && root.Name=="Mod" && CI.Equals(root.GetAttribute("id"),id) &&
+            root.GetAttribute("version")=="1",manifest);
+        var entries=root.SelectNodes("Files/File");
+        Owned(entries.Count==1 && CI.Equals(entries[0].InnerText,Path.GetFileName(exe)),manifest);
+        var file=(XmlElement)entries[0];
+        byte[] current=Read(p.Location(exe));
+        byte[] next=Read(typeof(Engine).Assembly.Location);
+        Owned(next!=null && next.Length>0,manifest);
+        if(current!=null && !Same(current,next))
+            Owned(CI.Equals(file.GetAttribute("md5"),Hash(current,MD5.Create())),p.Location(exe));
+
+        // Several game installations can share one Workshop download.
+        var description=root.SelectSingleNode("Properties/Description");
+        if(description!=null){
+            var version=Regex.Match(description.InnerText,@"(?<=NetModLoaderSetup\.exe )\d+\.\d+\.\d+\b");
+            if(version.Success){
+                if(new Version(version.Value)>new Version(Release))return;
+                description.InnerText=description.InnerText.Remove(version.Index,version.Length).Insert(version.Index,Release);
+            }
+        }
+        file.SetAttribute("md5",Hash(next,MD5.Create()));
+        p.Before.Add(exe,current);
+        p.Before.Add(info,xml);
+        p.After.Add(exe,next);
+        p.After.Add(info,Utf.GetBytes(doc.OuterXml));
     }
     static string Canonical(string path){
         Check(!String.IsNullOrWhiteSpace(path) && Regex.IsMatch(path,@"^[A-Za-z]:[\\/]"),
@@ -186,6 +228,7 @@ static partial class Engine {
                     p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
                     "Файлы изменились. Повторите проверку.","Files changed. Check again.");
                 bool remove=mode==Mode.Remove;
+                if(mode==Mode.Update)IncludeWorkshopSetup(p);
                 var folders=new[]{p.Location(DLC),p.Location(DLC+@"\UI"),p.Location(Helper),Path.Combine(p.Profile,"MODS"),p.Profile};
                 var created=folders.Where(n=>!Directory.Exists(n)).ToArray();
                 var done=new Stack<string>();

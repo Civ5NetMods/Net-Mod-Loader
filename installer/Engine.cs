@@ -13,7 +13,7 @@ static partial class Engine {
     public const string Release=Channel.Version, DLC=@"Assets\DLC\NetModLoader", Helper=@"MODS\Net Mod Loader (v 1)";
     public const string Lib="C5MLCatalog.dll", Info="NetModLoader.modinfo", Pkg="NetModLoader.Civ5Pkg", Receipt="NetModLoader.install";
     public static readonly string[] Screens={"MainMenu.lua","MainMenu.xml","LoadMenu.lua","JoiningRoom.lua",
-        "MPGameSetupScreen.lua","MultiplayerSelect.lua","StagingRoom.lua","StagingRoom.xml","ExitConfirm.lua","GameMenu.lua"};
+        "MPGameSetupScreen.lua","MultiplayerSelect.lua","StagingRoom.lua","StagingRoom.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua"};
     static readonly string[] Processes={"CivilizationV","CivilizationV_DX11","CivilizationV_Tablet"};
     static readonly UTF8Encoding Utf=new UTF8Encoding(false,true);
     static readonly StringComparer CI=StringComparer.OrdinalIgnoreCase;
@@ -61,6 +61,7 @@ static partial class Engine {
         return Path.Combine(game,DLC,Lib);
     }
     public static string Source(string game,string name){
+        if(name=="InstalledPanel.lua")return Path.Combine(game,@"Assets\UI\FrontEnd\Modding",name);
         if(name=="GameMenu.lua")return Path.Combine(game,@"Assets\UI\InGame\Menus",name);
         if(name=="ExitConfirm.lua")return Path.Combine(game,@"Assets\UI\FrontEnd",name);
         string sub=name.StartsWith("MPGame")?@"Multiplayer\GameSetup":
@@ -81,6 +82,11 @@ static partial class Engine {
             string s=File.ReadAllText(Source(game,name),Utf);
             Compatible(!s.Contains("C5ML end of bridge") && !s.Contains("C5MLLobbyActions"));
             if(name=="MainMenu.xml")s=Menu(s);
+            else if(name=="InstalledPanel.lua"){
+                Compatible(!s.Contains("cmlVisibleMods"));
+                const string listings="Modding.GetModBrowserInstalledListings()";
+                s=Text(name)+Once(s,listings,"cmlVisibleMods("+listings+")");
+            }
             else if(name=="ExitConfirm.lua"||name=="GameMenu.lua"){
                 Compatible(!s.Contains("cmlConfirmedExit"));
                 s=Text("exit").Replace("@REG@",reg)+Once(s,"UI.ExitGame();","cmlConfirmedExit();");

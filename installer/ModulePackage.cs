@@ -70,7 +70,10 @@ public sealed class ModulePackage {
         using(var r=XmlReader.Create(new MemoryStream(data),new XmlReaderSettings{
             DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=1048576}))doc.Load(r);
         var root=doc.DocumentElement;
-        Require(root.Name=="Mod" && root.GetAttribute("version")==version.ToString());
+        Require(root!=null && root.Name=="Mod" && root.GetAttribute("version")=="1");
+        // The signed record is authoritative. Original packages have no ModuleVersion property.
+        var number=root.SelectSingleNode("Properties/ModuleVersion");
+        if(number!=null)Require(number.InnerText==version.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Guid guid=Guid.Parse(root.GetAttribute("id"));
         Require(guid!=Guid.Empty);
         return guid;
@@ -111,6 +114,7 @@ public sealed class ModulePackage {
         VerifyFiles(result,version,true);
         return result;
     }
+    const string WorkshopSuffix=" (v 1)";
     Dictionary<string,byte[]> ReadArchive(Stream zip){
         var result=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         var allowed=new HashSet<string>(Names()){Record,id+".modinfo"};
@@ -119,7 +123,7 @@ public sealed class ModulePackage {
             Require(a.Entries.Count>=2 && a.Entries.Count<=allowed.Count);
             foreach(var entry in a.Entries){
                 string[] parts=entry.FullName.Split('/');
-                Require(parts.Length==2 && Regex.IsMatch(parts[0],@"\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\z"));
+                Require(parts.Length==2 && Regex.IsMatch(parts[0],@"\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}(?: \(v 1\))?\z"));
                 if(prefix==null)prefix=parts[0];
                 Require(prefix==parts[0] && allowed.Remove(parts[1]));
                 int max=parts[1]==Record?372:parts[1]==id+".modinfo"?1048576:Limit;
@@ -161,10 +165,11 @@ public sealed class ModulePackage {
         int version=BitConverter.ToInt32(next[Record],4);
         Require(version>0);
         VerifyFiles(next,version,true);
-        // Derive the folder from the verified product ID, never from ZIP paths or Lua.
-        string name=Regex.Replace(id,@"(?<=[a-z0-9])(?=[A-Z])"," ");
+        // Keep the Workshop directory stable across signed module revisions.
+        string name=Field(next[Record],52,48);
+        Require(Regex.IsMatch(name,@"\A[A-Za-z0-9]"));
         Require(!Regex.IsMatch(name,@"\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z",RegexOptions.IgnoreCase));
-        folder=Path.Combine(mods,name);
+        folder=Path.Combine(mods,name+WorkshopSuffix);
         Safe(folder);
         Require(!File.Exists(folder) && (!Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any()));
         if(!Directory.Exists(mods))return;

@@ -109,6 +109,18 @@ sealed class Update {
         if(!File.Exists(FileFor(x)))return false;
         using(var f=File.OpenRead(FileFor(x)))return x.Valid(f);
     }
+    // Delete only the exact signed package. Keep snapshots, unrelated files and failed downloads.
+    internal void Discard(ReleaseInfo x){
+        string path=FileFor(x);
+        try{
+            if(!File.Exists(path))return;
+            Engine.SafePath(path);
+            if(!Ready(x))return;
+            File.Delete(path);
+            string dir=Path.GetDirectoryName(path);
+            if(!Directory.EnumerateFileSystemEntries(dir).Any())Directory.Delete(dir,false);
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(InvalidOperationException){}
+    }
     public int Run(int op,string expected,Action<int> progress,Action<ReleaseInfo> show,Action<string> launch,
         ModulePackage package=null,Action<Dictionary<string,byte[]>> apply=null,
         Dictionary<string,ReleaseInfo> snapshot=null){
@@ -119,7 +131,11 @@ sealed class Update {
         int order=module==null?new Version(x.version).CompareTo(new Version(current)):Int32.Parse(x.version).CompareTo(Int32.Parse(current));
         if(order<0)return 1;
         show(x);
-        if(order==0)return 1;
+        if(order==0){
+            // A previous worker may have left its running installer locked until exit.
+            if(op<=2)Discard(x);
+            return 1;
+        }
         if(op>=3 && expected!=x.DisplayVersion())return 2;
         if(op==3 && !Ready(x)){
             byte[] data=feed.Get(source+"download/v"+x.DisplayVersion()+"/"+asset,x.size,progress);

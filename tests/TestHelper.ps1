@@ -6,6 +6,8 @@ $code=[IO.File]::ReadAllText("$PSScriptRoot\SharedHelperTest.lua").Replace('@DIR
 $result=[PathVM]::Check($code)
 if($result -ne 'PASS shared catalog routing'){throw 'Shared helper test failed'}
 $result
+$browser=[IO.File]::ReadAllText("$PSScriptRoot\ModBrowserTest.lua").Replace('@DIR@',$dir)
+[PathVM]::Check($browser)
 $folder=Split-Path $dir
 [void][xml][IO.File]::ReadAllText("$dir\MainMenu.xml")
 Copy-Item -LiteralPath "$folder\native\C5MLCatalog.dll","$folder\C5MLUpdate.exe" -Destination $dir -Force

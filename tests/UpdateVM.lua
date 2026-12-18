@@ -21,14 +21,15 @@ if not section:find("local configured=true",1,true) then
     assert(status.state==6,"offline worker state "..status.state)
 end
 local row=assert(xml:match('<Box ID="C5MLLoaderRow".-</Box>'))
-assert(row:find("C5MLLoaderName") and row:find("C5MLUpdateStatus") and row:find("C5MLChanges") and row:find("C5MLUpdateLabel") and row:find("C5MLRemoveLoader"))
+assert(row:find("C5MLLoaderName") and row:find("C5MLUpdateStatus") and not row:find("C5MLChanges") and row:find("C5MLUpdateLabel") and row:find("C5MLRemoveLoader"))
 assert(not row:find("C5MLToggle") and xml:find("C5MLLoaderRow")<xml:find("C5MLRow1"))
 assert(xml:find('ID="C5MLRefresh"') and xml:find('ID="C5MLOn1"') and xml:find('ID="C5MLOff1"'))
+assert(xml:find('Offset="680,18" Size="96,32" StateOffsetIncrement="0,0" ID="C5MLModNotes1"',1,true))
 local function run(ru,offline,mode)
     local closed=0
     local function control()
         return {SetHide=function(c,v)c.hidden=v end,SetText=function(c,v)c.text=v end,
-            SetToolTipString=function(c,v)c.tip=v end,
+            SetOffsetX=function(c,v)c.x=v end,SetToolTipString=function(c,v)c.tip=v end,
             SetDisabled=function(c,v)c.disabled=v end,RegisterCallback=function(c,_,f)c.click=f end}
     end
     Controls=setmetatable({},{__index=function(t,id)
@@ -135,12 +136,14 @@ local function run(ru,offline,mode)
             assert(Controls.C5MLName2.text=="Host Guard  v1.0.0" and #slot.order==0)
             assert(Controls.C5MLState2.text==missing)
             assert(Controls.C5MLToggle2.hidden and Controls.C5MLToggleLabel2.hidden and Controls.C5MLRemove2.hidden)
+            assert(Controls.C5MLModUpdate2.x==782 and not Controls.C5MLModNotes2.hidden)
             assert(Controls.C5MLModNotesLabel2.text==(ru and "О моде" or "About"))
             press("ModNotes2");assert(Controls.C5MLInstall.hidden)
             assert(Controls.C5MLNotesBody.text==(ru and "изменения" or "changes"))
             press("Dismiss")
             press("ModUpdate2");press("ModUpdate1")
             assert(Controls.C5MLModStatus2.text:find("44%",1,true) and not Controls.C5MLApply.hidden)
+            assert(Controls.C5MLModUpdate2.x==782 and Controls.C5MLModNotes2.hidden)
             assert(Controls.C5MLRemoveLoader.disabled and Controls.C5MLOpen.text==caption)
             assert(Controls.C5MLState2.text==missing)
             tick();tick();tick()
@@ -217,6 +220,9 @@ local function run(ru,offline,mode)
         end
         if mode=="count" then
             assert(Controls.C5MLOpen.text==caption.." (3)")
+            local update=ru and "Обновить" or "Update"
+            assert(Controls.C5MLUpdateLabel.text==update and Controls.C5MLModUpdateLabel1.text==update)
+            assert(Controls.C5MLModNotes1.hidden)
             press("Next");press("ModUpdate1")
             assert(Controls.C5MLModStatus1.text==(ru and "Готов к обновлению" or "Ready to update"))
             press("Prev");press("ModUpdate1");press("Update")
@@ -250,9 +256,10 @@ local function run(ru,offline,mode)
         assert(mode=="offers" and Controls.C5MLOpen.text==caption.." (1)")
         press("Next");press("Next")
         assert(Controls.C5MLPage.text=="3 / 3" and Controls.C5MLToggle1.hidden)
+        assert(Controls.C5MLModUpdate1.x==782 and not Controls.C5MLModNotes1.hidden)
         press("Refresh");tick()
         assert(Controls.C5MLPage.text=="2 / 2" and not Controls.C5MLToggle1.hidden and not Controls.C5MLRemove1.hidden)
-        assert(Controls.C5MLModNotesLabel1.text==(ru and "Новое" or "Notes"))
+        assert(Controls.C5MLModNotes1.hidden and Controls.C5MLModUpdate1.x==604)
     end
 end
 for _,ru in ipairs({true,false}) do
