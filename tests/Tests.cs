@@ -34,6 +34,7 @@ class Tests {
             if(main.IsEnabled || (DateTime.UtcNow-start).TotalSeconds>8)loop.Continue=false;
         };
         poll.Start();Dispatcher.PushFrame(loop);poll.Stop();content.UpdateLayout();
+        Assert(ui.Window.Title.Contains("Net Mod Loader"),"installer title");
         Assert(main.IsEnabled,"Main disabled "+((TextBox)ui.Window.FindName("Details")).Text);
         Assert((remove.Visibility==Visibility.Visible)==(p.Version!=null),"Remove visibility");
         var bitmap=new RenderTargetBitmap(710,540,96,96,PixelFormats.Pbgra32);
@@ -56,8 +57,6 @@ class Tests {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         Engine.Russian=false;
         string original=args[0],output=args[1];
-        var refFiles=Engine.Build(original,true);
-        Assert(refFiles.Count==12 && !refFiles.ContainsKey(Engine.DLC+"\\"+Engine.Lib),"legacy templates");
         foreach(string path in Engine.Discover()){
             Console.WriteLine(path);
             try{Console.WriteLine(Engine.Inspect(path,Path.Combine(output,"dummy-docs")).Mode);}
@@ -80,9 +79,20 @@ class Tests {
         string menu=Engine.Source(other,"MainMenu.xml");Put(menu,"<empty/>");
         Reject(()=>Engine.Inspect(other,docs),"Unsupported game UI");
         File.Copy(Engine.Source(original,"MainMenu.xml"),menu,true);
-        var preserved=new[]{@"ModUserData\Civ5HostGuard-1.db",@"ModUserData\Civ5ModLoader-1.db",
-            @"MODS\Host Guard (v 1)\Civ5HostGuard.dll",@"MODS\Other mod\action.lua"};
+        var preserved=new[]{
+            @"ModUserData\Civ5HostGuard-1.db",@"ModUserData\Civ5HostGuardNames-1.db",
+            @"ModUserData\Civ5ModLoader-1.db",@"MODS\Other mod\action.lua",
+            @"MODS\Host Guard\Civ5HostGuard.dll",@"MODS\Host Guard\C5ML.module",
+            @"MODS\Host Guard\HostGuard.modinfo",@"MODS\Host Guard\C5MLHostGuardLobby.lua",
+            @"MODS\Host Guard\C5MLHostGuardLobby.xml",@"MODS\Host Guard\C5MLHostGuardSession.lua",
+            @"MODS\Host Guard\C5MLHostGuardSession.xml"
+        };
+        // Treat user databases and independent modules as opaque files.
         foreach(string n in preserved)Put(Path.Combine(docs,n),n);
+        Action checkProfile=()=>{
+            foreach(string n in preserved)Assert(File.ReadAllBytes(Path.Combine(docs,n))
+                .SequenceEqual(System.Text.Encoding.UTF8.GetBytes(n)),"Profile file changed: "+n);
+        };
         Func<Plan> inspect=()=>Engine.Inspect(game,docs);
         var fresh=inspect();Assert(fresh.Mode==Mode.Install,"fresh");
         Screenshot(fresh,Path.Combine(output,"ru.png"),true);Engine.Russian=false;
@@ -95,8 +105,11 @@ class Tests {
         Engine.Apply(inspect(),Mode.Install,backups,null);
         Assert(inspect().Healthy && File.ReadAllText(helper).Contains(catalog),"installed and path");
         Screenshot(inspect(),Path.Combine(output,"en.png"),false);
-        File.Delete(receipt);Assert(inspect().Healthy,"recognize untracked v9");
+        byte[] firstReceipt=File.ReadAllBytes(receipt);
         string info=fresh.Location(Engine.Helper+"\\"+Engine.Info);
+        Assert(File.ReadAllText(info).Contains("<Name>Net Mod Loader</Name>") &&
+            File.ReadAllText(info).Contains("Assets/DLC/NetModLoader/Action.lua"),"helper brand and action");
+        Assert(File.ReadAllText(fresh.Location(Engine.DLC+"\\"+Engine.Pkg)).Contains("Net Mod Loader"),"DLC name");
         byte[] single=File.ReadAllBytes(helper),manifest=File.ReadAllBytes(info);
         var secondary=Engine.Inspect(other,docs);
         Assert(secondary.Mode==Mode.Install && secondary.Version==null && secondary.Remaining.Count==2,"folder not shared state");
@@ -104,7 +117,7 @@ class Tests {
         Assert(File.ReadAllBytes(helper).SequenceEqual(single) && inspect().Healthy,"rollback registration");
         Engine.Apply(secondary,Mode.Install,backups,null);
         Assert(Engine.Inspect(other,docs).Healthy && inspect().Healthy,"two copies");
-        Assert(!File.Exists(receipt),"other game's receipt");
+        Assert(firstReceipt.SequenceEqual(File.ReadAllBytes(receipt)),"other game's receipt");
         string shared=File.ReadAllText(helper);
         string otherCatalog=secondary.Location(Engine.DLC+"\\"+Engine.Lib);
         Assert(shared.Contains(catalog) && shared.Contains(otherCatalog) && !shared.Contains("@CATALOG@"),"shared paths");
@@ -115,7 +128,7 @@ class Tests {
         Put(Path.Combine(luaCases,"second.lua"),File.ReadAllText(secondary.Location(Engine.DLC+@"\Action.lua")));
         Engine.Apply(Engine.Inspect(other,docs),Mode.Remove,backups,null);
         Assert(File.ReadAllBytes(helper).SequenceEqual(single) && File.ReadAllBytes(info).SequenceEqual(manifest) &&
-            inspect().Healthy && Engine.Inspect(other,docs).Mode==Mode.Install,"exact v9 helper restored");
+            inspect().Healthy && Engine.Inspect(other,docs).Mode==Mode.Install,"single helper restored");
         Engine.Apply(Engine.Inspect(other,docs),Mode.Install,backups,null);
         Reject(()=>Engine.Apply(inspect(),Mode.Remove,backups,i=>{if(i==100)throw new IOException("test");}),"rolled back");
         Assert(File.ReadAllText(helper)==shared && Engine.Inspect(other,docs).Healthy && inspect().Healthy,"rollback removal");
@@ -125,30 +138,35 @@ class Tests {
         Assert(!File.Exists(info) && !File.Exists(helper),"last removal only");
         Put(helper,"-- unrelated");Reject(()=>inspect(),"ownership");File.Delete(helper);
         Engine.Apply(inspect(),Mode.Install,backups,null);
-        Console.WriteLine("PASS shared helper, both uninstall orders, restore original v9 bytes, rollback, unrelated file");
+        Console.WriteLine("PASS shared helper, both uninstall orders, rollback, unrelated file");
         Engine.Apply(inspect(),Mode.Repair,backups,null);
         string receiptText=File.ReadAllText(receipt);
         Put(receipt,receiptText.Replace(Engine.Release,"99999.0.0"));Reject(()=>inspect(),"newer version");
-        Put(receipt,receiptText.Replace(Engine.Release,"0.8.9"));Put(catalog,"old DLL");File.Delete(helper);
+        Put(receipt,receiptText.Replace(Engine.Release,"0.0.0"));Put(catalog,"old DLL");File.Delete(helper);
         var old=inspect();Assert(old.Mode==Mode.Update,"update");
         Reject(()=>Engine.Apply(old,Mode.Update,backups,i=>{if(i==100)throw new IOException("test");}),"rolled back");
         Assert(File.ReadAllText(catalog)=="old DLL" && !File.Exists(helper) && inspect().Mode==Mode.Update,"update rollback");
+        checkProfile();
         string backup=Engine.Apply(inspect(),Mode.Update,backups,null);
         Assert(File.ReadAllText(Path.Combine(backup,Engine.DLC,Engine.Lib))=="old DLL" && inspect().Healthy,"backup/update");
+        checkProfile();
         var stale=inspect();File.Delete(catalog);
         Reject(()=>Engine.Apply(stale,Mode.Remove,backups,null),"Files changed");
         Assert(!inspect().Healthy,"damage");
         Engine.Apply(inspect(),Mode.Repair,backups,null);Assert(inspect().Healthy,"repair");
+        checkProfile();
         string foreign=fresh.Location(Engine.DLC+@"\Notes.txt");Put(foreign,"keep");
         Reject(()=>Engine.Apply(inspect(),Mode.Remove,backups,i=>{if(i>=93)throw new IOException("test");}),"rolled back");
         Assert(inspect().Healthy,"uninstall rollback");
         Engine.Apply(inspect(),Mode.Remove,backups,null);
         Assert(inspect().Mode==Mode.Install && File.ReadAllText(foreign)=="keep","uninstall");
-        foreach(string n in preserved)Assert(File.ReadAllText(Path.Combine(docs,n))==n,n);
+        checkProfile();
         foreach(string name in Engine.Screens)Assert(File.ReadAllBytes(Engine.Source(game,name)).SequenceEqual(File.ReadAllBytes(Engine.Source(original,name))),name);
+        ModuleTests.Run(root);
         UpdateTests.Run(root,game,other,docs,backups,output);
-        Console.WriteLine("PASS legacy conflicts, ownership, two games, v9, downgrade, stale state, backups");
-        Console.WriteLine("PASS install, update, repair, uninstall, injected rollbacks, settings, bans, independent mods, UI unchanged");
+        checkProfile();
+        Console.WriteLine("PASS conflicts, ownership, two games, downgrade, stale state, backups");
+        Console.WriteLine("PASS install, update, repair, uninstall, injected rollbacks, settings, Host Guard package, bans, nickname history, UI unchanged");
         Console.WriteLine("PASS RU/EN rendering. Test data in "+root);
     }
 }

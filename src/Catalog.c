@@ -115,6 +115,9 @@ static int field(U off,U length,int display){
 }
 static void str(VM *L,const char *k,const char *s){lua_pushstring(L,k);lua_pushstring(L,s);lua_rawset(L,-3);}
 static void integer(VM *L,const char *k,U i){lua_pushstring(L,k);lua_pushinteger(L,(int)i);lua_rawset(L,-3);}
+#ifdef CML_UPDATES
+static U registerModule(U installed);
+#endif
 static int record(VM *L,Crypto *c){
     if(!signedRecord(c))return 0;
     U version=num(manifest+4),api=num(manifest+8),flags=num(manifest+12);
@@ -129,6 +132,9 @@ static int record(VM *L,Crypto *c){
            ((flags&4)&&(!verified(c,L"C5ML",L"Lobby.lua",d+96)||!verified(c,L"C5ML",L"Lobby.xml",d+128))))why="integrity";
     lua_createtable(L,0,12);
     str(L,"id",(char*)manifest+20);str(L,"name",(char*)manifest+52);
+#ifdef CML_UPDATES
+    integer(L,"target",registerModule(version));
+#endif
     integer(L,"version",version);integer(L,"api",api);
     integer(L,"enabled",flags&8);integer(L,"native",flags&1);
     integer(L,"Session",flags&2);integer(L,"Lobby",flags&4);

@@ -67,8 +67,8 @@ local function start()
     if PopupPriority[key] ~= slot then return nil, "conflict" end
     local dbOK,db = pcall(settings)
     -- Only pass display data to the UI. Native paths come from the verified catalogue.
-    slot.prepare = function(id,name,version,default,problem)
-        local spec={id=id,name=name,version=version,default=default}
+    slot.prepare = function(id,name,version,default,problem,target)
+        local spec={id=id,name=name,version=version,default=default,target=target}
         local ok,on=pcall(preference,dbOK and db or nil,spec)
         local entry={enabled=ok and on or false,locked=problem~=nil or not ok,
                      state=problem or (not ok and "storage" or (on and "pending" or "off"))}

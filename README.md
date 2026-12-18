@@ -1,8 +1,8 @@
-# Civ5 Mod Loader
+# Net Mod Loader
 
 A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer Mods** menu and leaves the original game executables and GameCore intact. Requires Brave New World. [Host Guard](https://github.com/Civ5NetMods/Host-Guard) is distributed separately.
 
-Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Под ней можно включать и выключать модули. В тестовой версии 0.9.2 канал обновлений по умолчанию отключён.
+Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Под ней можно включать и выключать модули. В сборке для разработки канал обновлений по умолчанию отключён.
 
 [Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
 
@@ -11,13 +11,17 @@ A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer
 Используйте Windows PowerShell 5.1, .NET Framework 4.8, Node.js 24 и LLVM с поддержкой x86 под Windows. В каталоге LLVM должны быть `clang.exe`, `llvm-dlltool.exe` и `ld.lld.exe`. Добавьте его в PATH или задайте переменную среды `CIV5_LLVM`. Для тестов укажите в переменной `$Game` полный путь к вашей копии Civilization V с Brave New World. Игра для тестов не запускается.
 
 ~~~powershell
-git clone https://github.com/Civ5NetMods/Civ5-Mod-Loader.git
-Set-Location Civ5-Mod-Loader
+git clone https://github.com/Civ5NetMods/Net-Mod-Loader.git
+Set-Location Net-Mod-Loader
 .\installer\build.ps1 -Game $Game -Test
 .\tests\TestRelease.ps1 -Game $Game
 ~~~
 
-Установщик появится в **out\installer\Civ5ModLoaderSetup.exe**. При первой сборке создаётся локальный ключ подписи модулей в Windows CNG. Чтобы использовать с этой сборкой Host Guard, соберите мод под той же учётной записью Windows с тем же ключом. Для подписи обновлений используется другой ключ.
+Установщик появится в **out\installer\NetModLoaderSetup.exe**. При первой сборке создаётся локальный ключ подписи модулей в Windows CNG. Чтобы использовать с этой сборкой Host Guard, соберите мод под той же учётной записью Windows с тем же ключом. Для подписи обновлений используется другой ключ.
+
+Сборка с параметром **-Release** использует закреплённые открытые ключи, включает канал GitHub и сохраняет установщик в **out\official\installer**. Подготовка подписанного обновления и восстановление ключей описаны в [инструкции для выпуска](docs/UPDATES.ru.md).
+
+При подготовке выпуска `StageRelease.ps1` и `StageModule.ps1 -Release` автоматически обновляют корневой `versions.json`. После загрузки EXE или ZIP в GitHub Releases опубликуйте этот файл в `main` загрузчика. Это относится и к выпускам отдельных модов.
 
 ## Структура
 
@@ -25,5 +29,3 @@ Set-Location Civ5-Mod-Loader
 - **installer** содержит графический установщик, клиент обновлений и настройки канала.
 - **tests** проверяет установку и откат, обновления, совместимость двух копий игры и интерфейс на русском и английском языках.
 - **out** создаётся при сборке. Не публикуйте эту папку целиком. В тестовых каталогах есть локальные пути и материалы из вашей установки игры.
-
-Для ранних установок сохранены шаблоны v9. При изменении шаблонов проверяйте распознавание старых установок и работу общего служебного мода.

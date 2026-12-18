@@ -1,4 +1,4 @@
-param([string]$Worker,[string]$CatalogDirectory,[string]$LLVM=$env:CIV5_LLVM)
+param([string]$Worker,[string]$CatalogDirectory,[string]$LLVM=$env:CIV5_LLVM,[switch]$Release)
 . "$PSScriptRoot\Sign.ps1"
 if(!$LLVM){$LLVM=Split-Path (Get-Command llvm-dlltool.exe -ErrorAction Stop).Source}
 $work=[IO.Path]::GetFullPath("$PSScriptRoot\..\out\catalog-lab")
@@ -7,8 +7,12 @@ if($Worker){$work=Join-Path (Split-Path $Worker) 'native'}
 [void][IO.Directory]::CreateDirectory($work)
 Push-Location -LiteralPath $work
 try{
- $signer=Open-LabSigner
- try{$pk=$signer.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)}finally{$signer.Dispose()}
+ if($Release){
+  $pk=[Convert]::FromBase64String((Get-ReleaseChannel).modulePublicKey)
+ }else{
+  $signer=Open-LabSigner
+  try{$pk=$signer.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)}finally{$signer.Dispose()}
+ }
  ('static unsigned char publicKey[]={'+($pk -join ',')+'};') |Set-Content Key.h -Encoding ASCII
  ('#define TEST_ROOT L"'+$work.Replace('\','\\')+'\\MODS"')|Add-Content Key.h -Encoding ASCII
  @('LIBRARY KERNEL32.dll','EXPORTS','FindFirstFileW@8','FindNextFileW@8','FindClose@4','GetLastError@0','GetFileAttributesW@4','GetShortPathNameW@12','CreateFileW@28','ReadFile@20','CloseHandle@4')|Set-Content Win.def -Encoding ASCII

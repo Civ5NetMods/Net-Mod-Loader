@@ -11,8 +11,8 @@ using System.Threading.Tasks;
 using Forms=System.Windows.Forms;
 using Path=System.IO.Path;
 
-[assembly: AssemblyTitle("Civ5 Mod Loader Setup")]
-[assembly: AssemblyProduct("Civ5 Mod Loader")]
+[assembly: AssemblyTitle("Net Mod Loader Setup")]
+[assembly: AssemblyProduct("Net Mod Loader")]
 [assembly: AssemblyVersion(Channel.Version+".0")]
 [assembly: AssemblyFileVersion(Channel.Version+".0")]
 
@@ -81,8 +81,8 @@ sealed class Setup {
     void ShowPlan(Plan p){
         timer.Stop();plan=p;Controls(true);
         string title=T("Можно установить загрузчик","Ready to install");
-        string details=T("Установщик добавит папку Assets\\DLC\\Civ5ModLoader в игру и служебный пакет в «Документы». Оригинальные файлы игры останутся без изменений.",
-            "Setup will add Assets\\DLC\\Civ5ModLoader to the game and a helper in Documents. Original game files will stay unchanged.");
+        string details=T("Установщик добавит папку Assets\\DLC\\NetModLoader в игру и служебный пакет в «Документы». Оригинальные файлы игры останутся без изменений.",
+            "Setup will add Assets\\DLC\\NetModLoader to the game and a helper in Documents. Original game files will stay unchanged.");
         if(p.Version!=null){
             title=T("Установлена версия ","Installed version ")+p.Version;
             details=p.Healthy?T("Все файлы загрузчика на месте и прошли проверку.","All loader files passed verification."):
@@ -117,14 +117,14 @@ sealed class Setup {
                   "Remove the loader from this game? The shared helper will remain available to other copies."):
                 T("Удалить загрузчик и служебный пакет? Остальные моды останутся.",
                   "Remove the loader and its helper? Other mods will be kept.");
-            if(MessageBox.Show(Window,question,"Civ5 Mod Loader",MessageBoxButton.YesNo,MessageBoxImage.Question,
+            if(MessageBox.Show(Window,question,"Net Mod Loader",MessageBoxButton.YesNo,MessageBoxImage.Question,
                 MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         }
         if(plan==null)return;
         timer.Stop();++serial;busy=true;Controls(false);
         var bar=(ProgressBar)Window.FindName("Progress");bar.Value=0;bar.Visibility=Visibility.Visible;
         Message(T("Обрабатываем файлы…","Processing files…"),T("Не закрывайте установщик.","Keep setup open."),"#E8BE76");
-        string backup=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Civ5ModLoader\Backups");
+        string backup=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"NetModLoader\Backups");
         Plan shown=plan;string saved=null;
         Task.Factory.StartNew(delegate{
             saved=Engine.Apply(shown,mode,backup,i=>Window.Dispatcher.Invoke(new Action(()=>bar.Value=i)));

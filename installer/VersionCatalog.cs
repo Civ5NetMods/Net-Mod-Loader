@@ -1,0 +1,127 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+
+public sealed class ReleaseInfo {
+    public string product {get;set;}
+    public string version {get;set;}
+    public string sha256 {get;set;}
+    public string notes {get;set;}
+    public string notesRu {get;set;}
+    public int size {get;set;}
+    public static ReleaseInfo Verify(byte[] body,byte[] sig,string publicKey,string module=null){
+        ModulePackage.VerifySignature(body,sig,publicKey);
+        var x=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=3}.Deserialize<ReleaseInfo>(new UTF8Encoding(false,true).GetString(body));
+        if(x==null || x.product!=(module??"NetModLoader"))throw new InvalidDataException();
+        int number;
+        if(module==null ? !Regex.IsMatch(x.version??"", @"\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z")
+            : !Int32.TryParse(x.version,out number) || number<1 || number.ToString()!=x.version)throw new InvalidDataException();
+        if(!Regex.IsMatch(x.sha256??"",@"\A[A-F0-9]{64}\z") || x.size<=0 || x.size>16*1024*1024)throw new InvalidDataException();
+        foreach(var note in new[]{x.notes,x.notesRu})
+            if(String.IsNullOrWhiteSpace(note)||note.Length>600||note.Any(c=>Char.IsControl(c)||c=='['||c==']'))throw new InvalidDataException();
+        return x;
+    }
+    public bool Valid(Stream file){
+        if(file.Length!=size)return false;
+        using(var hash=SHA256.Create())return BitConverter.ToString(hash.ComputeHash(file)).Replace("-","")==sha256;
+    }
+}
+
+// Sign exact UTF-8 bytes. No client-side JSON reserialization is needed.
+public sealed class SignedRecord {
+    public string body {get;set;}
+    public string signature {get;set;}
+    public SignedRecord(){}
+    public SignedRecord(byte[] data,byte[] sig){
+        body=new UTF8Encoding(false,true).GetString(data);
+        signature=Convert.ToBase64String(sig);
+    }
+    internal byte[] Bytes(){return new UTF8Encoding(false,true).GetBytes(body);}
+    internal byte[] Signature(){return Convert.FromBase64String(signature);}
+}
+
+public static class VersionCatalog {
+    public const int Limit=2*1024*1024;
+    public const string Loader="NetModLoader";
+    static JavaScriptSerializer Json(){return new JavaScriptSerializer{MaxJsonLength=Limit,RecursionLimit=5};}
+    static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid versions.json");}
+
+    static Dictionary<string,ReleaseInfo> Validate(SignedRecord[] rows,string updates,string modules){
+        Require(rows!=null && rows.Length>=1 && rows.Length<=129 && updates!=modules);
+        var entries=new Dictionary<string,ReleaseInfo>(StringComparer.OrdinalIgnoreCase);
+        for(int i=0;i<rows.Length;i++){
+            var row=rows[i];
+            Require(row!=null && row.body!=null && row.body.Length<=16384 && row.signature!=null);
+            // The first row is always the installer. An entry cannot choose its own key.
+            string id=null;
+            if(i!=0){
+                var data=Json().Deserialize<ReleaseInfo>(row.body);
+                Require(data!=null && Regex.IsMatch(data.product??"",@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z"));
+                id=data.product;
+            }
+            var info=ReleaseInfo.Verify(row.Bytes(),row.Signature(),i==0?updates:modules,id);
+            Require(!entries.ContainsKey(info.product));
+            entries.Add(info.product,info);
+        }
+        return entries;
+    }
+    public static Dictionary<string,ReleaseInfo> Verify(byte[] file,string updates,string modules){
+        try{
+            Require(file!=null && file.Length>0 && file.Length<=Limit);
+            var wrapper=Json().Deserialize<SignedRecord>(new UTF8Encoding(false,true).GetString(file));
+            Require(wrapper!=null && wrapper.body!=null && wrapper.signature!=null);
+            ModulePackage.VerifySignature(wrapper.Bytes(),wrapper.Signature(),updates,Limit);
+            return Validate(Json().Deserialize<SignedRecord[]>(wrapper.body),updates,modules);
+        }catch(InvalidDataException){throw;}
+        catch(Exception e){throw new InvalidDataException("Invalid versions.json",e);}
+    }
+    internal static byte[] Sign(SignedRecord[] rows,ECDsaCng key){
+        var bytes=Encoding.UTF8.GetBytes(Json().Serialize(rows));
+        return Encoding.UTF8.GetBytes(Json().Serialize(new SignedRecord(bytes,key.SignData(bytes))));
+    }
+    // Release preparation replaces only the supplied products. All other signed
+    // records are carried over verbatim, so their archives need not be present.
+    public static byte[] Stage(string loader,string[] folders,byte[] previous,ECDsaCng key,string updates,string modules){
+        var rows=new List<SignedRecord>();
+        var entries=new Dictionary<string,ReleaseInfo>(StringComparer.OrdinalIgnoreCase);
+        if(previous!=null){
+            entries=Verify(previous,updates,modules);
+            var wrapper=Json().Deserialize<SignedRecord>(Encoding.UTF8.GetString(previous));
+            rows.AddRange(Json().Deserialize<SignedRecord[]>(wrapper.body));
+        }
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool hasLoader=!String.IsNullOrEmpty(loader);
+        if(!hasLoader && rows.Count==0)throw new InvalidDataException("Stage Net Mod Loader first.");
+        if(hasLoader)folders=new[]{loader}.Concat(folders).ToArray();
+        Require(folders.Length>0 && folders.Length<=129);
+        for(int i=0;i<folders.Length;i++){
+            bool setup=hasLoader && i==0;
+            string prefix=Path.Combine(folders[i],setup?"update":"module");
+            Require(new FileInfo(prefix+".json").Length<=16384 && new FileInfo(prefix+".sig").Length==64);
+            var row=new SignedRecord(File.ReadAllBytes(prefix+".json"),File.ReadAllBytes(prefix+".sig"));
+            string id=Json().Deserialize<ReleaseInfo>(row.body).product;
+            Require(id!=null && seen.Add(id) && (setup?id==Loader:
+                !String.Equals(id,Loader,StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(id,@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z")));
+            var info=ReleaseInfo.Verify(row.Bytes(),row.Signature(),setup?updates:modules,setup?null:id);
+            string path=Path.Combine(folders[i],setup?"NetModLoaderSetup.exe":id+".zip");
+            using(var f=File.OpenRead(path))Require(info.Valid(f));
+            ReleaseInfo old;
+            if(entries.TryGetValue(id,out old)){
+                int order=setup?new Version(info.version).CompareTo(new Version(old.version)):
+                    Int32.Parse(info.version).CompareTo(Int32.Parse(old.version));
+                if(old.product!=id || order<0 || (order==0 && (old.sha256!=info.sha256 || old.size!=info.size)))
+                    throw new InvalidDataException("Conflicting version for "+id+" v"+info.version);
+                int index=rows.FindIndex(r=>Json().Deserialize<ReleaseInfo>(r.body).product==id);
+                rows[index]=row;
+            }else rows.Add(row);
+        }
+        var result=Sign(rows.ToArray(),key);
+        Verify(result,updates,modules);
+        return result;
+    }
+}

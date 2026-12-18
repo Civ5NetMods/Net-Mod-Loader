@@ -1,0 +1,45 @@
+# Windows PowerShell 5.1. Stage only, never publish or increment versions.
+param(
+ [Parameter(Mandatory)][string]$Archive,
+ [Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9_]{0,30}$')][string]$Id,
+ [Parameter(Mandatory)][string]$Notes,
+ [Parameter(Mandatory)][string]$NotesRu,
+ [switch]$Release
+)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot\..\src\Sign.ps1"
+foreach($text in $Notes,$NotesRu){
+ if([string]::IsNullOrWhiteSpace($text) -or $text.Length -gt 600 -or $text -match '[\p{Cc}\[\]]'){throw 'Invalid release notes'}
+}
+$file=Get-Item -LiteralPath $Archive
+if($file.Length -lt 1 -or $file.Length -gt 16MB){throw 'Expected a ZIP up to 16 MiB'}
+$zip=[IO.File]::ReadAllBytes($file.FullName)
+if(!('ModulePackage' -as [type])){
+ Add-Type -Path "$PSScriptRoot\ModulePackage.cs","$PSScriptRoot\VersionCatalog.cs" -ReferencedAssemblies System.dll,System.Core.dll,System.Xml.dll,System.IO.Compression.dll,System.Web.Extensions.dll
+}
+$key=if($Release){Open-ReleaseSigner Modules}else{Open-LabSigner}
+try{
+ $pin=[Convert]::ToBase64String($key.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
+ $version=[ModulePackage]::ValidateArchive($Id,$zip,$pin)
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try{$hash=[BitConverter]::ToString($sha.ComputeHash($zip)).Replace('-','')}finally{$sha.Dispose()}
+ $meta=[ordered]@{product=$Id;version=[string]$version;size=$zip.Length;sha256=$hash;notes=$Notes;notesRu=$NotesRu}
+ $bytes=[Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Compress))
+ $sig=$key.SignData($bytes)
+ if($sig.Length -ne 64 -or !$key.VerifyData($bytes,$sig)){throw 'Invalid signature'}
+}finally{$key.Dispose()}
+$parent=Join-Path $file.DirectoryName $Id
+$folder=Join-Path $parent "v$version"
+if(Test-Path -LiteralPath $folder){throw 'Module already staged'}
+$temp=Join-Path $parent ([guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($temp)
+[IO.File]::WriteAllBytes("$temp\$Id.zip",$zip)
+[IO.File]::WriteAllBytes("$temp\module.json",$bytes)
+[IO.File]::WriteAllBytes("$temp\module.sig",$sig)
+[IO.Directory]::Move($temp,$folder)
+if($Release){
+ try{
+  $null=& "$PSScriptRoot\StageCatalog.ps1" -Modules $folder
+ }catch{throw "Release incomplete. Fix the error and retry StageCatalog.ps1 -Modules '$folder'. $($_.Exception.Message)"}
+}
+Write-Output $folder

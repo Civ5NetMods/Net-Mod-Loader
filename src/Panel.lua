@@ -29,6 +29,7 @@ local function bind()
     local function entry(spec)
         return session and session.items[spec.id] or {state=status}
     end
+    local renderUpdates
     local function render()
         local changed = false
         for _,s in ipairs(catalog) do
@@ -41,7 +42,7 @@ local function bind()
         local rejected=session and (session.rejected or 0)>0
         Controls.C5MLFooter:SetText(status~="done" and (labels[status] or labels.error)
             or rejected and tr("Есть модули без действительной подписи","Some module signatures are invalid")
-            or #catalog == 0 and tr("Модули не установлены","No modules installed")
+            or #catalog == 0 and tr("Другие модули не установлены","No other modules installed")
             or changed and tr("Перезапустите игру, чтобы применить изменения.","Restart the game to apply changes.")
             or "")
         for i=1,rows do
@@ -57,6 +58,7 @@ local function bind()
                 Controls["C5MLValue"..i]:SetText(on and tr("Вкл.","On") or tr("Выкл.","Off"))
             end
         end
+        if renderUpdates then renderUpdates() end
     end
     local function toggle(i)
         local spec = catalog[(page-1)*rows+i]
@@ -85,7 +87,7 @@ local function bind()
     local function click(button,fn) button:RegisterCallback(Mouse.eLClick,fn) end
     local caption = tr("Сетевые модификации","Multiplayer Mods")
     Controls.C5MLOpen:SetText(caption)
-    Controls.C5MLTitle:SetText(caption.." - Civ5 Mod Loader")
+    Controls.C5MLTitle:SetText(caption.." - Net Mod Loader")
     Controls.C5MLCloseLabel:SetText(tr("Назад","Back"))
     Controls.C5MLPrev:SetHide(pages == 1)
     Controls.C5MLPage:SetHide(pages == 1)

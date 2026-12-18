@@ -18,6 +18,7 @@
 *.Civ5Save
 *.zip
 *.civ5mod
+*.dpapi
 *.pfx
 *.p12
 *.key

@@ -1,28 +1,36 @@
-param([Parameter(Mandatory=$true)][string]$Game,[switch]$Test)
+param([Parameter(Mandatory=$true)][string]$Game,[switch]$Test,[switch]$Release)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $project=Split-Path $PSScriptRoot
-$out="$project\out\installer"
+$out=if($Release){"$project\out\official\installer"}else{"$project\out\installer"}
 [void][IO.Directory]::CreateDirectory($out)
 $fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
-$channel=Get-Content .\channel.json -Raw -Encoding UTF8|ConvertFrom-Json
+if($Release){
+ . "$project\src\Sign.ps1"
+ $channel=Get-ReleaseChannel
+}else{
+ $channel=Get-Content .\channel.json -Raw -Encoding UTF8|ConvertFrom-Json
+ $channel.repository=$channel.publicKey=''
+ . "$project\src\Sign.ps1"
+ $lab=Open-LabSigner
+ try{$channel.modulePublicKey=[Convert]::ToBase64String($lab.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))}
+ finally{$lab.Dispose()}
+}
 if($channel.version -cnotmatch '^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$'){throw 'Invalid channel version'}
 if($channel.repository -or $channel.publicKey){
  if($channel.repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$'){throw 'Invalid repository'}
- $pk=[Convert]::FromBase64String($channel.publicKey)
- if($pk.Length -ne 72 -or [Text.Encoding]::ASCII.GetString($pk,0,4) -cne 'ECS1'){throw 'Invalid signing key'}
- $key=[Security.Cryptography.CngKey]::Import($pk,[Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
- $key.Dispose()
 }else{Write-Warning 'No GitHub channel configured. Offline build.'}
-$code='static class Channel { public const string Version="'+$channel.version+'", Repo="'+$channel.repository+'", Public="'+$channel.publicKey+'"; }'
+$code='static class Channel { public const string Version="'+$channel.version+'", Repo="'+$channel.repository+'", Public="'+$channel.publicKey+'", Modules="'+$channel.modulePublicKey+'"; }'
 [IO.File]::WriteAllText("$out\Channel.cs",$code)
 $manifest=[IO.File]::ReadAllText("$PSScriptRoot\manifest.xml").Replace('@VERSION@',$channel.version)
 [IO.File]::WriteAllText("$out\setup.manifest",$manifest)
 $worker="$out\C5MLUpdate.exe"
-& "$fx\csc.exe" /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll "/out:$worker" Update.cs "$out\Channel.cs"
+node .\payload.cjs $out $Release.IsPresent worker
+if($LASTEXITCODE){throw 'Worker templates generation failed'}
+& "$fx\csc.exe" /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs ModulePackage.cs VersionCatalog.cs Engine.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
 if($LASTEXITCODE){throw 'Update worker compilation failed'}
-& "$project\src\Compile.ps1" -Worker $worker
-node .\payload.cjs $out
+& "$project\src\Compile.ps1" -Worker $worker -Release:$Release
+node .\payload.cjs $out $Release.IsPresent
 if($LASTEXITCODE){throw 'Package generation failed'}
 $fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
 $flags=@('/nologo','/optimize+','/platform:anycpu','/codepage:65001','/warnaserror+',
@@ -48,17 +56,17 @@ try{
  $writer.Write([int]22)
  $writer.Write($stream.ToArray())
 }finally{$writer.Dispose();$stream.Dispose()}
-$exe="$out\Civ5ModLoaderSetup.exe"
+$exe="$out\NetModLoaderSetup.exe"
 & "$fx\csc.exe" /target:winexe "/win32manifest:$out\setup.manifest" "/win32icon:$out\Setup.ico" "/out:$exe" @flags
 if($LASTEXITCODE){throw 'Installer compilation failed'}
 $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-[IO.File]::WriteAllText("$exe.sha256","$hash  Civ5ModLoaderSetup.exe"+[Environment]::NewLine,[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText("$exe.sha256","$hash  NetModLoaderSetup.exe"+[Environment]::NewLine,[Text.Encoding]::ASCII)
 Write-Output "$exe $hash"
 if($Test){
- & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs"
+ & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs"
  if($LASTEXITCODE){throw 'Tests compilation failed'}
  & "$out\Tests.exe" $Game $out
  if($LASTEXITCODE){throw 'Tests failed'}
- & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$project\tests\TestHelper.ps1" -Game $Game
+ & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$project\tests\TestHelper.ps1" -Game $Game -OutputFolder $out
  if($LASTEXITCODE){throw 'Lua integration failed'}
 }

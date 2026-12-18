@@ -1,7 +1,7 @@
-param([Parameter(Mandatory=$true)][string]$Game)
+param([Parameter(Mandatory=$true)][string]$Game,[string]$OutputFolder="$PSScriptRoot\..\out\installer")
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\LuaVM.ps1" -Game $Game
-$dir=[IO.Path]::GetFullPath("$PSScriptRoot\..\out\installer\helper-tests")
+$dir=[IO.Path]::GetFullPath("$OutputFolder\helper-tests")
 $code=[IO.File]::ReadAllText("$PSScriptRoot\SharedHelperTest.lua").Replace('@DIR@',$dir)
 $result=[PathVM]::Check($code)
 if($result -ne 'PASS shared catalog routing'){throw 'Shared helper test failed'}

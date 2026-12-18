@@ -1,50 +1,50 @@
 param(
- [Parameter(Mandatory=$true,ParameterSetName='Named')][string]$KeyName,
- [Parameter(Mandatory=$true,ParameterSetName='Memory')][Security.Cryptography.CngKey]$SigningKey,
- [string]$Notes,[string]$NotesRu,[Parameter(ParameterSetName='Named')][switch]$NewKey
+ [string]$Notes,[string]$NotesRu,
+ [Security.Cryptography.CngKey]$SigningKey
 )
-# The private CNG key never enters the repository or release files.
 $ErrorActionPreference='Stop'
-if($KeyName -eq 'Civ5ModLoader-local-test-v9' -or ($SigningKey -and !$SigningKey.IsEphemeral)){throw 'Use a separate named signing key for updates'}
-if($SigningKey){$key=$SigningKey}elseif($NewKey){
- if([Security.Cryptography.CngKey]::Exists($KeyName)){throw 'Key already exists'}
- $props=[Security.Cryptography.CngKeyCreationParameters]::new()
- $props.ExportPolicy=[Security.Cryptography.CngExportPolicies]::None
- $props.KeyUsage=[Security.Cryptography.CngKeyUsages]::Signing
- $key=[Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256,$KeyName,$props)
-}else{$key=[Security.Cryptography.CngKey]::Open($KeyName)}
+. "$PSScriptRoot\..\src\Sign.ps1"
+$cfg=Get-ReleaseChannel
+if($SigningKey){
+ if(!$SigningKey.IsEphemeral -or $cfg.repository -cne 'Test/Loader'){throw 'Temporary keys are restricted to the test channel'}
+ $signer=[Security.Cryptography.ECDsaCng]::new($SigningKey)
+}else{
+ $signer=Open-ReleaseSigner Updates
+}
 try{
- $public=[Convert]::ToBase64String($key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
- if($NewKey){Write-Output $public;return}
+ $public=[Convert]::ToBase64String($signer.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
  $installer=Split-Path $PSScriptRoot
- $out=Join-Path $installer 'out\installer'
- $cfg=Get-Content -LiteralPath "$PSScriptRoot\channel.json" -Raw -Encoding UTF8|ConvertFrom-Json
+ $out=Join-Path $installer 'out\official\installer'
+
  if(!$cfg.repository -or $public -cne $cfg.publicKey){throw 'Wrong channel or key'}
  foreach($s in @($Notes,$NotesRu)){
     if([String]::IsNullOrWhiteSpace($s) -or $s.Length -gt 600 -or $s -match '[\p{Cc}\[\]]'){throw 'Use 1..600 characters, no control codes or square brackets'}
  }
- $exe=Get-Item -LiteralPath "$out\Civ5ModLoaderSetup.exe"
- $asm=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe.FullName))
+ $exe=Get-Item -LiteralPath "$out\NetModLoaderSetup.exe"
+ $setup=[IO.File]::ReadAllBytes($exe.FullName)
+ $asm=[Reflection.Assembly]::Load($setup)
  $channel=$asm.GetType('Channel',$true)
- foreach($field in @(@('Repo',$cfg.repository),@('Public',$public),@('Version',$cfg.version))){
+ foreach($field in @(@('Repo',$cfg.repository),@('Public',$public),@('Version',$cfg.version),@('Modules',$cfg.modulePublicKey))){
    if($channel.GetField($field[0]).GetRawConstantValue() -cne $field[1]){throw 'Wrong build, rebuild and test first'}
  }
- if($exe.Length -gt 16MB){throw 'Installer too large'}
- $hash=(Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
- $meta=[ordered]@{product='Civ5ModLoader';version=$cfg.version;size=$exe.Length;sha256=$hash;notes=$Notes;notesRu=$NotesRu}
+ if($setup.Length -gt 16MB){throw 'Installer too large'}
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try{$hash=[BitConverter]::ToString($sha.ComputeHash($setup)).Replace('-','')}finally{$sha.Dispose()}
+ $meta=[ordered]@{product='NetModLoader';version=$cfg.version;size=$setup.Length;sha256=$hash;notes=$Notes;notesRu=$NotesRu}
  $bytes=[Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Compress))
- $signer=[Security.Cryptography.ECDsaCng]::new($key)
- try{
-   $signer.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256
-   $sig=$signer.SignData($bytes)
-   if(!$signer.VerifyData($bytes,$sig) -or $sig.Length -ne 64){throw 'Signature failed'}
- }finally{$signer.Dispose()}
+
+ $signer.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256
+ $sig=$signer.SignData($bytes)
+ if(!$signer.VerifyData($bytes,$sig) -or $sig.Length -ne 64){throw 'Signature failed'}
  $folder=Join-Path $out ('releases\v'+$cfg.version)
  if(Test-Path -LiteralPath $folder){throw 'Release already staged'}
  [void][IO.Directory]::CreateDirectory($folder)
- Copy-Item -LiteralPath $exe.FullName -Destination $folder
- if((Get-FileHash -LiteralPath "$folder\Civ5ModLoaderSetup.exe" -Algorithm SHA256).Hash -cne $hash){throw 'Setup changed'}
+ [IO.File]::WriteAllBytes("$folder\NetModLoaderSetup.exe",$setup)
+ if((Get-FileHash -LiteralPath "$folder\NetModLoaderSetup.exe" -Algorithm SHA256).Hash -cne $hash){throw 'Setup changed'}
  [IO.File]::WriteAllBytes("$folder\update.json",$bytes)
  [IO.File]::WriteAllBytes("$folder\update.sig",$sig)
+ try{
+  $null=& "$PSScriptRoot\StageCatalog.ps1" -Loader $folder -SigningKey $SigningKey
+ }catch{throw "Release incomplete. Fix the error and retry StageCatalog.ps1 -Loader '$folder'. $($_.Exception.Message)"}
  Write-Output $folder
-}finally{if(!$SigningKey){$key.Dispose()}}
+}finally{$signer.Dispose()}

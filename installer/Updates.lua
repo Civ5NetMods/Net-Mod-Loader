@@ -1,107 +1,201 @@
-    -- All network and signature work is outside the UI thread.
     local query=session and session.update
     local configured=@CONFIGURED@
-    local state,elapsed,started,exiting,details=0,0,false,false,false
-    local latest,summary="",""
-    local downloading=false
-    local function dialog(open,confirm)
-        details=open
-        Controls.C5MLNotes:SetHide(not open)
-        if open then
-            Controls.C5MLInstall:SetHide(not confirm)
-            Controls.C5MLDismissLabel:SetText(confirm and tr("Позже","Later") or tr("Назад","Back"))
-            Controls.C5MLNotesTitle:SetText(confirm and tr("Обновление готово к установке","Ready to install")
-                or (tr("Что нового в ","Changes in ")..latest))
-            Controls.C5MLNotesBody:SetText(confirm and tr("Для установки обновления необходимо закрыть игру.","The game needs to close to install the update.") or summary)
-        end
+    local loader={name="Net Mod Loader",target=0,version="@VERSION@"}
+    local available=type(query)=="function" and type(ContextPtr.SetUpdate)=="function"
+    local states={}
+    local initial=available and configured
+    local active,requested,details,exiting=nil,nil,nil,false
+    local elapsed,started=0,false
+    local function init(spec)
+        local e=spec~=loader and entry(spec)
+        local managed=available and spec.target~=nil and (spec==loader or spec.target>0)
+            and (not e or e.state~="duplicate")
+        local s={spec=spec,managed=managed,state=managed and configured and 0 or 6}
+        states[spec]=s
     end
-    local function refresh(op)
-        local ok,s=pcall(query,op)
-        if not ok or type(s)~="table" then s={state=5} end
-        state=s.state
-        latest=s.version or ""
-        summary=(ru and s.notesRu or s.notes) or ""
-        local available=state==2 or state==3
-        Controls.C5MLOpen:SetText(caption..(available and " (!)" or ""))
-        Controls.C5MLChanges:SetHide(not available)
-        Controls.C5MLUpdate:SetDisabled(state==0 or state==6 or state==4)
-        local msg=tr("Проверка не удалась","Update unavailable")
-        local action=tr("Повторить","Retry")
-        if state==0 then
-            msg=s.op==3 and (tr("Скачивание","Downloading").."  "..tostring(s.progress).."%")
-                or s.op==4 and tr("Запуск установщика…","Starting setup…")
-                or tr("Проверяем обновления…","Checking for updates…")
-            action=tr("Подождите","Please wait")
-        elseif state==1 then
-            msg=tr("Актуальная версия","Up to date")
-            action=tr("Проверить","Check for updates")
-        elseif state==2 then
-            msg=tr("Доступна версия ","Version available: ")..latest
-            action=tr("Скачать","Download")
-        elseif state==3 then
-            msg=tr("Загружена v","Downloaded v")..latest
-            action=tr("Обновить и выйти","Update and exit")
-        elseif state==4 then
-            msg=tr("Закрываем игру…","Closing game…")
-            if exiting then
-                exiting=false
-                local closed=pcall(UI.ExitGame)
-                if not closed then msg=tr("Закройте игру через главное меню","Exit via the main menu") end
+    init(loader)
+    for _,spec in ipairs(catalog) do init(spec) end
+    local function at(i) return states[catalog[(page-1)*rows+i]] end
+    local function hasUpdate(s) return s.state==2 or s.state==3 end
+    local function removal(op) return op==5 or op==6 end
+    local function fields(s)
+        local mod=s.spec~=loader
+        if s.state==0 then
+            local msg=tr("Проверяем…","Checking…")
+            if s.op==3 then msg=tr("Скачивание","Downloading").."  "..tostring(s.progress or 0).."%"
+            elseif s.op==4 or removal(s.op) then msg=tr("Подготовка…","Preparing…") end
+            return msg,tr("Ждите","Wait")
+        elseif s.state==1 then return tr("Актуальная версия","Up to date"),tr("Проверить","Check")
+        elseif s.state==2 then return tr("Доступна v","Available v")..s.version,tr("Скачать","Download")
+        elseif s.state==3 then return tr("Загружена v","Downloaded v")..s.version,
+            mod and tr("Обновить","Update") or tr("Обновить и выйти","Update and exit")
+        elseif s.state==4 then return tr("Закрываем игру…","Closing game…"),tr("Ждите","Wait")
+        elseif s.state==6 then return mod and "" or tr("Работает","Running"),tr("Проверить","Check")
+        elseif s.state==9 then return tr("Нет выпуска","No release"),tr("Проверить","Check")
+        elseif s.state==8 then return tr("Закройте вторую игру","Close other game"),tr("Повторить","Retry")
+        elseif removal(s.op) then return tr("Не удалось удалить","Removal failed"),tr("Проверить","Check")
+        elseif s.state==7 then return tr("Ошибка проверки","Verification failed"),tr("Повторить","Retry")
+        else return tr("Ошибка обновления","Update unavailable"),tr("Повторить","Retry") end
+    end
+    local function closing()
+        local pending=requested or active
+        return exiting or (pending~=nil and (pending.op==4 or removal(pending.op)))
+    end
+    local function draw(s,statusLabel,actionLabel,button,notes)
+        local msg,action=fields(s)
+        statusLabel:SetText(msg)
+        actionLabel:SetText(action)
+        button:SetDisabled(not configured or active~=nil or closing() or requested~=nil or s.state==0 or s.state==6 or s.state==4)
+        button:SetToolTipString(s.state==6 and tr("Источник обновлений не настроен","No update source") or msg)
+        notes:SetHide(not hasUpdate(s))
+    end
+    renderUpdates=function()
+        local count=0
+        for _,s in pairs(states) do
+            if hasUpdate(s) or (s.state==0 and s.op==3) then count=count+1 end
+        end
+        Controls.C5MLOpen:SetText(caption..(count>0 and " ("..count..")" or ""))
+        draw(states[loader],Controls.C5MLUpdateStatus,Controls.C5MLUpdateLabel,Controls.C5MLUpdate,Controls.C5MLChanges)
+        Controls.C5MLRemoveLoader:SetDisabled(not available or closing() or requested~=nil or active==states[loader])
+        Controls.C5MLClose:SetDisabled(closing())
+        for i=1,rows do
+            local s=at(i)
+            if s then
+                draw(s,Controls["C5MLModStatus"..i],Controls["C5MLModUpdateLabel"..i],
+                    Controls["C5MLModUpdate"..i],Controls["C5MLModNotes"..i])
+                Controls["C5MLRemove"..i]:SetDisabled(not s.managed or closing() or requested~=nil or active==s)
             end
-        elseif state==6 then
-            msg=tr("Работает","Running")
-            action=tr("Нет источника","No update source")
-        elseif state==7 then
-            msg=tr("Ошибка проверки файла","Verification failed")
-        elseif s.op==nil or s.op==0 then
-            msg=tr("Не удалось обновить загрузчик","Could not update loader")
         end
-        if state~=0 then
-            if state==3 and downloading and visible then dialog(true,true) end
-            exiting=false
-            downloading=false
-        end
-        Controls.C5MLClose:SetDisabled(exiting)
-        Controls.C5MLUpdateStatus:SetText(msg)
-        Controls.C5MLUpdateLabel:SetText(action)
     end
-    Controls.C5MLLoaderName:SetText("Civ5 Mod Loader  v@VERSION@")
+    local function dismiss()
+        details=nil
+        Controls.C5MLNotes:SetHide(true)
+    end
+    local function dialog(s,op)
+        if closing() or details then return end
+        details={item=s,op=op}
+        local spec=s.spec
+        local title=spec.name.."  v"..(s.version or tostring(spec.version))
+        local body=(ru and s.notesRu or s.notes) or ""
+        if op==6 then
+            title=tr("Удалить Net Mod Loader?","Remove Net Mod Loader?")
+            body=tr("Игра закроется. Загрузчик будет удалён из этой копии игры. Сетевые моды останутся на диске, но не будут работать в этой копии до повторной установки загрузчика. Все настройки и пользовательские данные сохранятся.",
+                "The game will close. Net Mod Loader will be removed from this installation. Multiplayer mods will stay on disk but will stop working here until you reinstall the loader. All settings and user data will be kept.")
+        elseif op==5 then
+            title=tr("Удалить ","Remove ")..spec.name.."  v"..tostring(spec.version).."?"
+            body=tr("Игра закроется. Мод будет удалён из общей папки MODS для всех копий игры. Резервная копия мода, настройки, баны и история ников сохранятся.",
+                "The game will close. This removes the mod from the shared MODS folder for all installations. A backup, settings, bans and nickname history will be kept.")
+        elseif op==4 then
+            body=tr("Для установки обновления игра закроется.","The game will close to install the update.")
+            if spec~=loader then body=body..tr(" Настройки, баны и история ников сохранятся."," Settings, bans and nickname history will be kept.") end
+        end
+        Controls.C5MLNotesTitle:SetText(title)
+        Controls.C5MLNotesBody:SetText(body)
+        Controls.C5MLInstall:SetHide(not op)
+        Controls.C5MLInstallLabel:SetText(removal(op) and tr("Удалить и выйти","Remove and exit") or tr("Обновить и выйти","Update and exit"))
+        Controls.C5MLDismissLabel:SetText(removal(op) and tr("Отмена","Cancel") or op==4 and tr("Позже","Later") or tr("Назад","Back"))
+        Controls.C5MLNotes:SetHide(false)
+    end
+    local function request(s,op)
+        if not s or not s.managed or requested or closing() or active==s then return end
+        s.op=op
+        s.state=0
+        requested=s
+        started=true
+        if op==2 then
+            initial=false
+            for _,item in pairs(states) do
+                if item.managed then item.state=0;item.op=op end
+            end
+        end
+        renderUpdates()
+    end
+    local function poll(s,op)
+        local ok,x=pcall(query,op,s.spec.target)
+        if not ok or type(x)~="table" or (x.target and x.target~=s.spec.target) then x={state=5} end
+        if s.op==1 or s.op==2 then
+            if x.state==0 then return end
+            active=nil
+            for spec,item in pairs(states) do
+                if item.managed and item~=requested then
+                    local row=x.items and x.items[spec.target]
+                    item.state=row and row.state or (x.state==7 and 7 or 5)
+                    item.version=row and row.version
+                    item.notes,item.notesRu=row and row.notes,row and row.notesRu
+                    item.op=nil
+                end
+            end
+        else
+            s.state=x.state or 5
+            s.progress=x.progress
+            if s.state~=0 then
+                active=nil
+                s.version=x.version
+                s.notes,s.notesRu=x.notes,x.notesRu
+                if s.state==4 and (s.op==4 or removal(s.op)) then
+                    exiting=true
+                    if not pcall(UI.ExitGame) then Controls.C5MLFooter:SetText(tr("Закройте игру через главное меню","Exit via the main menu")) end
+                elseif s.state==3 and s.op==3 and visible and not details and not requested then
+                    dialog(s,4)
+                end
+            end
+        end
+        renderUpdates()
+    end
+    local function advance()
+        if active or exiting or details then return end
+        local s=requested
+        if s then requested=nil
+        elseif initial then initial=false;s=states[loader];s.op=1 end
+        if s then active=s;poll(s,s.op) end
+    end
+    local function action(s)
+        if not configured or active or not s or details or s.state==6 or s.state==0 or closing() or requested then return end
+        if s.state==3 and s.spec~=loader then dialog(s,4);return end
+        if hasUpdate(s) then request(s,s.state==3 and 4 or 3)
+        else request(states[loader],2) end
+        advance()
+    end
+    Controls.C5MLLoaderName:SetText(loader.name.."  v"..loader.version)
     Controls.C5MLCurrent:SetText(tr("Статус","Status"))
     Controls.C5MLAfter:SetText(tr("Управление","Actions"))
-    Controls.C5MLChangesLabel:SetText(tr("Список изменений","Release notes"))
-    Controls.C5MLDismissLabel:SetText(tr("Назад","Back"))
-    Controls.C5MLChanges:SetHide(true)
-    click(Controls.C5MLChanges,function() dialog(true) end)
-    click(Controls.C5MLDismiss,function() dialog(false) end)
-    Controls.C5MLInstallLabel:SetText(tr("Обновить и выйти","Update and exit"))
+    Controls.C5MLChangesLabel:SetText(tr("Новое","Notes"))
+    Controls.C5MLRemoveLoaderLabel:SetText(tr("Удалить","Remove"))
+    click(Controls.C5MLRemoveLoader,function()
+        local s=states[loader]
+        if s.managed and active~=s and not requested then dialog(s,6) end
+    end)
+    click(Controls.C5MLChanges,function() dialog(states[loader]) end)
+    click(Controls.C5MLDismiss,dismiss)
     click(Controls.C5MLInstall,function()
-        if state~=3 or not details then return end
-        dialog(false)
-        exiting=true
-        refresh(4)
+        if not details or not details.op then return end
+        local d=details
+        dismiss()
+        request(d.item,d.op)
+        advance()
     end)
-    click(Controls.C5MLUpdate,function()
-        if state==0 or state==4 or state==6 or details then return end
-        downloading=state==2
-        exiting=state==3
-        refresh(exiting and 4 or state==2 and 3 or 2)
-    end)
-    if configured and type(query)=="function" then
-        Controls.C5MLUpdateStatus:SetText(tr("Проверяем обновления…","Checking for updates…"))
-        Controls.C5MLUpdate:SetDisabled(true)
-        Controls.C5MLUpdateLabel:SetText(tr("Проверка…","Checking…"))
+    click(Controls.C5MLUpdate,function() action(states[loader]) end)
+    for i=1,rows do
+        local row=i
+        Controls["C5MLModNotesLabel"..row]:SetText(tr("Новое","Notes"))
+        Controls["C5MLRemoveLabel"..row]:SetText(tr("Удалить","Remove"))
+        click(Controls["C5MLModNotes"..row],function()
+            local s=at(row)
+            if s and hasUpdate(s) and not details then dialog(s) end
+        end)
+        click(Controls["C5MLModUpdate"..row],function() action(at(row)) end)
+        click(Controls["C5MLRemove"..row],function()
+            local s=at(row)
+            if s and s.managed and active~=s and not requested then dialog(s,5) end
+        end)
+    end
+    renderUpdates()
+    if available then
         ContextPtr:SetUpdate(function(delta)
             elapsed=elapsed+delta
-            if elapsed<(started and 0.25 or 1.5) then return end
+            if exiting or elapsed<(started and 0.25 or 1.5) then return end
             elapsed=0
-            if not started then started=true;refresh(1)
-            elseif state==0 then refresh(0) end
+            started=true
+            if active then poll(active,0) else advance() end
         end)
-    else
-        query=function() return {state=configured and 5 or 6} end
-        refresh(0)
-        Controls.C5MLUpdate:SetDisabled(true)
-        Controls.C5MLUpdateLabel:SetText(tr("Проверить","Check for updates"))
-        Controls.C5MLUpdate:SetToolTipString(configured and tr("Служба обновления недоступна","Updater unavailable")
-            or tr("Источник обновлений не настроен","Update source not configured"))
     end

@@ -10,14 +10,97 @@ try{
  $pk=$ec.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
  $cfg=Get-Content "$test\installer\channel.json" -Raw -Encoding UTF8|ConvertFrom-Json
  $cfg.publicKey=[Convert]::ToBase64String($pk)
+ $module=[Security.Cryptography.ECDsaCng]::new(256)
+ $module.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256
+ $cfg.modulePublicKey=[Convert]::ToBase64String($module.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
  $cfg.repository='Test/Loader'
+ . "$test\src\Sign.ps1"
+ $saved=$cfg.modulePublicKey
+ $cfg.modulePublicKey=$cfg.publicKey
  [IO.File]::WriteAllText("$test\installer\channel.json",($cfg|ConvertTo-Json))
- & "$test\installer\build.ps1" -Game $Game
+ $rejected=$false
+ try{$null=Get-ReleaseChannel}catch{if($_.Exception.Message -notlike '*distinct signing keys*'){throw};$rejected=$true}
+ if(!$rejected){throw 'Duplicate signing keys accepted'}
+ $cfg.modulePublicKey=$saved
+ [IO.File]::WriteAllText("$test\installer\channel.json",($cfg|ConvertTo-Json))
+ & "$test\installer\build.ps1" -Game $Game -Release
+ $wrong=[Security.Cryptography.ECDsaCng]::new(256)
+ try{
+  $rejected=$false
+  try{& "$test\installer\StageRelease.ps1" -SigningKey $wrong.Key -Notes 'Smoke test' -NotesRu 'Test RU'}
+  catch{if($_.Exception.Message -ne 'Wrong channel or key'){throw};$rejected=$true}
+  if(!$rejected){throw 'Wrong update key accepted'}
+ }finally{$wrong.Dispose()}
  $folder=& "$test\installer\StageRelease.ps1" -SigningKey $ec.Key -Notes 'Smoke test' -NotesRu 'Test RU'
  $bytes=[IO.File]::ReadAllBytes("$folder\update.json")
  if(!$ec.VerifyData($bytes,[IO.File]::ReadAllBytes("$folder\update.sig"))){throw 'Signature failed'}
  $meta=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json
- $exe=Get-Item "$folder\Civ5ModLoaderSetup.exe"
+ $exe=Get-Item "$folder\NetModLoaderSetup.exe"
  if($meta.version -ne $cfg.version -or $meta.size -ne $exe.Length -or $meta.sha256 -cne (Get-FileHash $exe.FullName).Hash){throw 'Wrong release'}
+ $versions="$test\out\official\versions.json"
+ $repoFile="$test\versions.json"
+ function Read-TestCatalog {
+  if((Get-FileHash -LiteralPath $versions).Hash -cne (Get-FileHash -LiteralPath $repoFile).Hash){throw 'Catalog copies differ'}
+  [VersionCatalog]::Verify([IO.File]::ReadAllBytes($repoFile),$cfg.publicKey,$cfg.modulePublicKey)
+ }
+ $only=Read-TestCatalog
+ if($only.Count -ne 1 -or $only['NetModLoader'].version -ne $cfg.version){throw 'Missing automatic loader entry'}
+
+ # Only the disposable project uses this signer. Exercise the normal module release commands.
+ $mock=@'
+function Open-ReleaseSigner($Role){
+ $source=if($Role -eq 'Updates'){$testUpdatesKey}else{$testModulesKey}
+ $copy=[Security.Cryptography.ECDsaCng]::new($source)
+ $copy.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256
+ return $copy
+}
+'@
+ $testUpdatesKey=$ec.Key
+ $testModulesKey=$module.Key
+ [IO.File]::AppendAllText("$test\src\Sign.ps1",([Environment]::NewLine+$mock+[Environment]::NewLine))
+ . "$test\src\Sign.ps1"
+ Add-Type -AssemblyName System.IO.Compression.FileSystem
+ function New-TestModule([string]$Id,[int]$Version,[string]$Contents){
+  $parent=Join-Path $test ([guid]::NewGuid().ToString('N'))
+  $dir=Join-Path $parent $Id
+  [void][IO.Directory]::CreateDirectory($dir)
+  [IO.File]::WriteAllText("$dir\C5ML$($Id)Session.lua",$Contents)
+  [IO.File]::WriteAllText("$dir\C5ML$($Id)Session.xml",'<Context/>')
+  Write-ModuleRecord -Path $dir -Id $Id -Name $Id -Version $Version -Release
+  $dest=Join-Path $parent 'stage'
+  [void][IO.Directory]::CreateDirectory($dest)
+  $archive="$dest\mod.zip"
+  $zip=[IO.Compression.ZipFile]::Open($archive,'Create')
+  try{
+   foreach($file in Get-ChildItem -LiteralPath $dir -File){
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,"$Id/$($file.Name)")
+   }
+  }finally{$zip.Dispose()}
+  & "$test\installer\StageModule.ps1" -Release -Id $Id -Archive $archive -Notes Test -NotesRu Test
+ }
+ $first=New-TestModule HostGuard 1 'return 1'
+ $all=Read-TestCatalog
+ if($all.Count -ne 2 -or $all['HostGuard'].version -ne '1'){throw 'Missing automatic module entry'}
+ $other=New-TestModule OtherMod 1 'return true'
+ $second=New-TestModule HostGuard 2 'return 2'
+ $null=& "$test\installer\StageCatalog.ps1" -Loader $folder -SigningKey $ec.Key
+ $all=Read-TestCatalog
+ if($all.Count -ne 3 -or $all['HostGuard'].version -ne '2' -or $all['OtherMod'].version -ne '1' -or $all['NetModLoader'].version -ne $cfg.version){throw 'Lost catalog entry'}
+ function Assert-CatalogRejected([scriptblock]$Operation){
+  $before=(Get-FileHash $repoFile).Hash
+  $output=(Get-FileHash $versions).Hash
+  $rejected=$false
+  try{& $Operation}catch{$rejected=$true}
+  if(!$rejected -or (Get-FileHash $repoFile).Hash -ne $before -or (Get-FileHash $versions).Hash -ne $output){throw 'Unsafe catalog change'}
+ }
+ Assert-CatalogRejected {& "$test\installer\StageCatalog.ps1" -Modules $first}
+ Assert-CatalogRejected {New-TestModule HostGuard 2 'return 99'}
+ [IO.File]::WriteAllText("$second\HostGuard.zip",'changed')
+ Assert-CatalogRejected {& "$test\installer\StageCatalog.ps1" -Modules $second}
+ $valid=[IO.File]::ReadAllBytes($repoFile)
+ [IO.File]::WriteAllText($repoFile,'broken')
+ Assert-CatalogRejected {& "$test\installer\StageCatalog.ps1" -Modules $other}
+ [IO.File]::WriteAllBytes($repoFile,$valid)
+ Write-Output 'PASS automatic loader and module staging, preserved other products, rejected downgrade, same-version conflict, tampering and broken catalog'
  Write-Output 'PASS staging release with temporary key, signature, version, hash and size'
-}finally{$ec.Dispose()}
+}finally{if($module){$module.Dispose()};$ec.Dispose()}

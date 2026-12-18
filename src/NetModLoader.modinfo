@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Mod id="12b7b28e-4384-4337-bdca-855387c8b75e" version="1">
-  <Properties><Name>Civ5 Mod Loader</Name><Teaser>Local module manager</Teaser>
+  <Properties><Name>Net Mod Loader</Name><Teaser>Local module manager</Teaser>
     <Description>Managed automatically at startup. Leave this entry unchecked.</Description>
-    <Authors>Civ5 Mod Loader</Authors><AffectsSavedGames>0</AffectsSavedGames>
+    <Authors>Net Mod Loader</Authors><AffectsSavedGames>0</AffectsSavedGames>
     <SupportsSinglePlayer>1</SupportsSinglePlayer><SupportsMultiplayer>0</SupportsMultiplayer>
     <SupportsHotSeat>0</SupportsHotSeat><SupportsMac>0</SupportsMac>
   </Properties><Dependencies/><References/><Blocks/>
   <Files><File md5="@MD5@" import="0">Action.lua</File></Files>
-  <Actions><OnModActivated><ExecuteScript>Assets/DLC/Civ5ModLoader/Action.lua</ExecuteScript></OnModActivated></Actions>
+  <Actions><OnModActivated><ExecuteScript>Assets/DLC/NetModLoader/Action.lua</ExecuteScript></OnModActivated></Actions>
 </Mod>

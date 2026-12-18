@@ -11,6 +11,7 @@ if type(scan)~="function" then return end
 local found=scan()
 if type(found)~="table" or found.ok~=1 or type(found.items)~="table" then return end
 slot.rejected=found.rejected
+slot.update=found.update
 local list,byId={},{}
 for _,m in ipairs(found.items) do
     local k=string.lower(m.id)
@@ -38,7 +39,7 @@ local function init(m)
 end
 for _,k in ipairs(list) do
     local m=byId[k]
-    local entry=slot.prepare(m.id,m.name,m.version,m.enabled~=0,m.problem)
+    local entry=slot.prepare(m.id,m.name,m.version,m.enabled~=0,m.problem,m.target)
     if not m.problem and entry.enabled and entry.state=="pending" then
         entry.Session,entry.Lobby=m.Session~=0,m.Lobby~=0
         entry.base=m.base

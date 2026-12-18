@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Text;
 using System.Diagnostics;
@@ -26,65 +27,85 @@ static class UpdateTests {
     static void Reject<T>(Action f) where T:Exception {
         try{f();}catch(T){return;}throw new Exception("Expected "+typeof(T).Name);
     }
-    static void Put(string file,byte[] content){
-        Directory.CreateDirectory(Path.GetDirectoryName(file));File.WriteAllBytes(file,content);
-    }
     public static void Run(string root,string game,string other,string docs,string backups,string output){
-        // Recreate a pre-setup copy and a managed 0.9.1 copy using v9 templates and a test DLL marker.
-        var old=Engine.Build(game,true);
-        old[Engine.DLC+"\\"+Engine.Lib]=Encoding.UTF8.GetBytes("mock v9 DLL");
-        var original=Engine.Inspect(game,docs);
-        var second=Engine.Inspect(other,docs);
-        foreach(var x in old)Put(original.Location(x.Key),x.Value);
-        var first=Engine.Inspect(game,docs);
-        Check(first.Mode==Mode.Update && first.Version=="0.9.1","v9 without receipt");
-        string action=first.Location(Engine.Helper+@"\Action.lua");
-        var helper=File.ReadAllBytes(action);
-        File.AppendAllText(action,"-- foreign");Reject<InvalidOperationException>(()=>Engine.Inspect(game,docs));
-        File.WriteAllBytes(action,helper);
-        string a=first.Location(Engine.DLC+"\\"+Engine.Lib);
-        string b=second.Location(Engine.DLC+"\\"+Engine.Lib);
-        foreach(var x in Engine.Build(other,true).Where(x=>x.Key.StartsWith(Engine.DLC)))Put(second.Location(x.Key),x.Value);
-        Put(second.Location(Engine.DLC+"\\"+Engine.Receipt),Encoding.UTF8.GetBytes("C5ML-Setup/1\n0.9.1\n"));
-        Put(b,File.ReadAllBytes(a));
-        var prior=Engine.OldHelper(new[]{game,other});
-        foreach(var x in prior)Put(first.Location(x.Key),x.Value);
+        const string fixtureVersion="0.0.0";
+        Engine.Apply(Engine.Inspect(game,docs),Mode.Install,backups,null);
+        Engine.Apply(Engine.Inspect(other,docs),Mode.Install,backups,null);
+        var target=Engine.Inspect(other,docs);
+        string receipt=target.Location(Engine.DLC+"\\"+Engine.Receipt);
+        string fixture=File.ReadAllText(receipt).Replace(Engine.Release,fixtureVersion);
+        File.WriteAllText(receipt,fixture);
         var plan=Engine.Inspect(other,docs);
-        Check(plan.Mode==Mode.Update && plan.Remaining.Count==2,"shared v9 migration");
+        Check(plan.Mode==Mode.Update,"update available");
         Reject<TimeoutException>(()=>Handoff.Finish(plan,backups,()=>false));
-        Check(File.ReadAllBytes(a).SequenceEqual(File.ReadAllBytes(b)),"timeout changed file");
+        Check(File.ReadAllText(receipt)==fixture,"timeout changed file");
         using(var key=new ECDsaCng(256)){
             key.HashAlgorithm=CngAlgorithm.Sha256;
             string pub=Convert.ToBase64String(key.Key.Export(CngKeyBlobFormat.EccPublicBlob));
             byte[] exe=File.ReadAllBytes(Path.Combine(output,Update.SetupName));
-            var meta=new ReleaseInfo{product="Civ5ModLoader",version=Engine.Release,size=exe.Length,sha256=Engine.Sha(exe),notes="Test",notesRu="Тест"};
+            var meta=new ReleaseInfo{product="NetModLoader",version=Engine.Release,size=exe.Length,sha256=Engine.Sha(exe),notes="Test",notesRu="Тест"};
             byte[] json=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(meta));
             byte[] sig=key.SignData(json);
+            var loader=new SignedRecord(json,sig);
+            string pin;
+            byte[] catalog;
+            using(var modules=new ECDsaCng(256)){
+                modules.HashAlgorithm=CngAlgorithm.Sha256;
+                pin=Convert.ToBase64String(modules.Key.Export(CngKeyBlobFormat.EccPublicBlob));
+                var mod=new ReleaseInfo{product="HostGuard",version="2",size=5,sha256=Engine.Sha(exe),notes="Host",notesRu="Тест"};
+                var raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(mod));
+                var host=new SignedRecord(raw,modules.SignData(raw));
+                catalog=VersionCatalog.Sign(new[]{loader,host},key);
+                Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,host},modules),pub,pin));
+                Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,new SignedRecord(raw,key.SignData(raw))},key),pub,pin));
+                Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,host,host},key),pub,pin));
+                Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{host},key),pub,pin));
+            }
             int hits=0,progress=0,launches=0;
             string prefix="https://github.com/Test/Loader/releases/";
             Update.Get fetch=delegate(string url,int max,Action<int> onProgress){
                 hits++;
-                if(url==prefix+"latest/download/update.json")return json;
-                if(url==prefix+"latest/download/update.sig")return sig;
+                if(url=="https://raw.githubusercontent.com/Test/Loader/main/versions.json")return catalog;
                 Check(url==prefix+"download/v"+Engine.Release+"/"+Update.SetupName && max==exe.Length,"asset URL");
                 onProgress(100);return exe;
             };
             string cache=Path.Combine(root,"Cache");
-            var u=new Update(cache,"Test/Loader",pub,"0.9.1",fetch);
+            var feed=new ReleaseFeed(cache,"Test/Loader",pub,pin,fetch);
+            var u=new Update(feed,fixtureVersion);
+            using(var map=MemoryMappedFile.CreateNew(null,Worker.Header+Worker.Stride*Worker.MaxTargets))
+            using(var view=map.CreateViewAccessor()){
+                view.Write(4140,Worker.MaxTargets);
+                for(int i=1;i<Worker.MaxTargets;i++){
+                    int offset=Worker.Header+i*Worker.Stride;
+                    var name=Encoding.ASCII.GetBytes(i==1?"HostGuard":"Sample"+i);
+                    view.WriteArray(offset+4100,name,0,name.Length);
+                    view.Write(offset+4132,1);
+                }
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1,"one request for all targets");
+                int first=Worker.Header+4096;
+                Check(view.ReadInt32(first)==2 && view.ReadInt32(first+Worker.Stride)==2 &&
+                    view.ReadInt32(first+128*Worker.Stride)==9,"batch states");
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1,"shared batch cache");
+                Check(Worker.CheckAll(view,feed,2,fixtureVersion,pin)==1 && hits==2,"manual refresh all");
+            }
             Action<ReleaseInfo> show=x=>Check(x.notesRu=="Тест","notes");
             Action<string> block=path=>{throw new Exception("unrequested launch");};
             Func<int,int> run=op=>u.Run(op,Engine.Release,i=>progress=i,show,block);
-            Check(run(1)==2 && run(1)==2 && hits==2,"cache");
-            Check(run(2)==2 && hits==4,"refresh");
-            File.SetLastWriteTimeUtc(Path.Combine(cache,"last.bin"),DateTime.UtcNow.AddDays(-2));
-            Check(run(1)==2 && hits==6,"expired cache");
-            sig[0]^=1;Reject<InvalidDataException>(()=>run(2));sig[0]^=1;
-            json[0]^=1;Reject<InvalidDataException>(()=>run(2));json[0]^=1;
-            var flat=new Update(cache,"Test/Loader",pub,Engine.Release,fetch);
-            var newer=new Update(cache,"Test/Loader",pub,"99999.0.0",fetch);
+            Check(run(1)==2 && hits==2,"cache");
+            File.SetLastWriteTimeUtc(feed.Cache,DateTime.UtcNow.AddDays(-2));
+            Check(run(1)==2 && hits==3,"expired cache");
+            File.WriteAllText(feed.Cache,"bad cache");
+            Check(run(1)==2 && hits==4,"repair cache");
+            var good=catalog;
+            catalog=(byte[])good.Clone();catalog[catalog.Length/2]^=1;
+            Reject<InvalidDataException>(()=>run(2));
+            Check(File.ReadAllBytes(feed.Cache).SequenceEqual(good) && run(1)==2 && hits==5,"invalid refresh preserved cache");
+            catalog=good;
+            var flat=new Update(feed,Engine.Release);
+            var newer=new Update(feed,"99999.0.0");
             Check(flat.Run(3,Engine.Release,null,show,block)==1 && newer.Run(4,Engine.Release,null,show,block)==1,"no downgrade");
             Check(u.Run(3,"9.9.9",null,show,block)==2 && !u.Ready(meta),"release changed");
-            var broken=new Update(cache,"Test/Loader",pub,"0.9.1",delegate{throw new EndOfStreamException();});
+            var broken=new Update(new ReleaseFeed(cache,"Test/Loader",pub,pin,delegate{throw new EndOfStreamException();}),fixtureVersion);
             Reject<EndOfStreamException>(()=>broken.Run(3,Engine.Release,null,show,block));
             exe[0]^=1;Reject<InvalidDataException>(()=>run(3));exe[0]^=1;
             Check(!File.Exists(u.FileFor(meta)),"bad download staged");
@@ -113,20 +134,30 @@ static class UpdateTests {
                 }
             })==4 && launches==1,"handoff");
         }
-        Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Mode==Mode.Update,"mixed versions");
-        Check(!File.ReadAllBytes(a).SequenceEqual(File.ReadAllBytes(b)) && File.ReadAllText(action).Contains(a),"old copy preserved");
-        var migrated=Engine.Inspect(game,docs);
-        Engine.Apply(migrated,Mode.Update,backups,null);
-        Check(Engine.Inspect(game,docs).Healthy && Engine.Inspect(other,docs).Healthy,"both healthy");
+        Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Healthy,"both installations healthy");
         foreach(string name in new[]{"MainMenu.lua","MainMenu.xml"})
-            File.Copy(migrated.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
-        Console.WriteLine("PASS signed local release, daily cache, refresh, corruption, interruption, replay, staged setup, process exit, timeout");
-        Console.WriteLine("PASS original v9, 0.9.1, mixed copies, new DLL and helper, unknown script rejected");
-    }
-}
-static partial class Engine {
-    public static System.Collections.Generic.Dictionary<string,byte[]> OldHelper(string[] games){
-        var bytes=HelperAction(games.Select(CatalogPath),true);
-        return new System.Collections.Generic.Dictionary<string,byte[]>{{Helper+@"\Action.lua",bytes},{Helper+"\\"+Info,HelperManifest(bytes)}};
+            File.Copy(target.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
+        var removal=Engine.Inspect(other,docs);
+        string backup=Engine.CreateBackup(removal,backups);
+        Reject<TimeoutException>(()=>Worker.FinishRemoval(removal,backups,backup,()=>false));
+        Check(Engine.Inspect(other,docs).Healthy,"removal timeout changed installation");
+        string saved=Path.Combine(backup,Engine.DLC,"C5MLUpdate.exe");
+        var original=File.ReadAllBytes(saved);
+        File.WriteAllText(saved,"changed");
+        Reject<InvalidOperationException>(()=>Worker.FinishRemoval(removal,backups,backup,()=>true));
+        File.WriteAllBytes(saved,original);
+        Reject<InvalidOperationException>(()=>Worker.FinishRemoval(removal,backups,backup,delegate{
+            File.WriteAllText(saved,"changed");return true;
+        }));
+        File.WriteAllBytes(saved,original);
+        Worker.FinishRemoval(removal,backups,backup,delegate{
+            Check(Engine.Inspect(other,docs).Healthy,"loader removed before exit");return true;
+        });
+        Check(!Directory.Exists(Path.Combine(other,Engine.DLC)) && Engine.Inspect(game,docs).Healthy,"shared loader removal");
+        var last=Engine.Inspect(game,docs);
+        Worker.FinishRemoval(last,backups,Engine.CreateBackup(last,backups),()=>true);
+        Check(!Directory.Exists(Path.Combine(docs,Engine.Helper)) && Engine.Inspect(game,docs).Mode==Mode.Install,"last loader removal");
+        Console.WriteLine("PASS loader removal after exit, timeout, backup verification, shared helper and last copy");
+        Console.WriteLine("PASS signed catalog, 129 targets in one fetch, separate keys, missing entries, signed local release, daily cache, refresh, corruption, interruption, replay, staged setup, process exit, timeout");
     }
 }

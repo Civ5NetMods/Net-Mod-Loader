@@ -10,8 +10,8 @@ using System.Security.Cryptography;
 using Microsoft.Win32;
 
 static partial class Engine {
-    public const string Release=Channel.Version, DLC=@"Assets\DLC\Civ5ModLoader", Helper=@"MODS\Civ5 Mod Loader (v 1)";
-    public const string Lib="C5MLCatalog.dll", Info="Civ5ModLoader.modinfo", Pkg="Civ5ModLoader.Civ5Pkg", Receipt="Civ5ModLoader.install";
+    public const string Release=Channel.Version, DLC=@"Assets\DLC\NetModLoader", Helper=@"MODS\Net Mod Loader (v 1)";
+    public const string Lib="C5MLCatalog.dll", Info="NetModLoader.modinfo", Pkg="NetModLoader.Civ5Pkg", Receipt="NetModLoader.install";
     public static readonly string[] Screens={"MainMenu.lua","MainMenu.xml","LoadMenu.lua","JoiningRoom.lua",
         "MPGameSetupScreen.lua","MultiplayerSelect.lua","StagingRoom.lua","StagingRoom.xml"};
     static readonly string[] Processes={"CivilizationV","CivilizationV_DX11","CivilizationV_Tablet"};
@@ -40,13 +40,13 @@ static partial class Engine {
         Compatible(i>=0 && s.LastIndexOf(old,StringComparison.Ordinal)==i);
         return s.Remove(i,old.Length).Insert(i,replacement);
     }
-    static string Menu(string xml,bool legacy){
+    static string Menu(string xml){
         var rows=Regex.Matches(xml,@"<GridButton\b[^>]*\bID=""ModsButton""[^>]*>[\s\S]*?</GridButton>");
         Compatible(rows.Count==1 && !xml.Contains("C5MLOpen"));
         string row=rows[0].Value, clone=Once(Once(row,"ID=\"ModsButton\"","ID=\"C5MLOpen\""),
             "String=\"TXT_KEY_MODS\"","String=\"Multiplayer Mods\"");
         const string anchor="  <LuaContext FileName=\"Assets/UI/Options/OptionsMenu\"";
-        return Once(Once(xml,row,row+"\r\n\r\n      "+clone),anchor,Text(legacy?"panel":"panelUpdate")+"\n"+anchor);
+        return Once(Once(xml,row,row+"\r\n\r\n      "+clone),anchor,Text("panel")+"\n"+anchor);
     }
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
     static extern uint GetShortPathName(string path,StringBuilder output,int size);
@@ -65,22 +65,22 @@ static partial class Engine {
             (name.StartsWith("MainMenu")||name.StartsWith("LoadMenu"))?"":"Multiplayer";
         return Path.Combine(game,@"Assets\UI\FrontEnd",sub,name);
     }
-    public static Dictionary<string,byte[]> Build(string game,bool legacy=false){
+    public static Dictionary<string,byte[]> Build(string game){
         var data=new Dictionary<string,byte[]>(CI);
         string dll=CatalogPath(game),reg=RegistryId(dll);
-        byte[] action=HelperAction(new[]{dll},legacy);
-        if(!legacy)data[DLC+"\\"+Lib]=Data["newCatalog"];
-        if(!legacy)data[DLC+@"\C5MLUpdate.exe"]=Data["worker"];
+        byte[] action=HelperAction(new[]{dll});
+        data[DLC+"\\"+Lib]=Data["catalog"];
+        data[DLC+@"\C5MLUpdate.exe"]=Data["worker"];
         data[DLC+"\\"+Pkg]=Data["pkg"];
         data[DLC+@"\Action.lua"]=data[Helper+@"\Action.lua"]=action;
         data[Helper+"\\"+Info]=HelperManifest(action);
         foreach(string name in Screens){
             string s=File.ReadAllText(Source(game,name),Utf);
             Compatible(!s.Contains("C5ML end of bridge") && !s.Contains("C5MLLobbyActions"));
-            if(name=="MainMenu.xml")s=Menu(s,legacy);
+            if(name=="MainMenu.xml")s=Menu(s);
             else {
                 if(name!="MainMenu.lua")s=Changes(name,s.Replace("\r\n","\n"));
-                if(name.EndsWith(".lua"))s=Text(!legacy && name=="MainMenu.lua"?"menuUpdate":name).Replace("@REG@",reg)+s;
+                if(name.EndsWith(".lua"))s=Text(name).Replace("@REG@",reg)+s;
             }
             data[DLC+@"\UI\"+name]=Utf.GetBytes(s);
         }

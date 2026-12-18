@@ -39,32 +39,19 @@ static partial class Engine {
         Check(ok,"Не удалось подтвердить, что файлы принадлежат загрузчику. Проверьте папку\n"+path,
             "Cannot verify loader ownership. Check this folder\n"+path);
     }
-    static bool Matches(Plan p,string name){return p.Before[name]!=null && Same(p.Before[name],p.After[name]);}
     static bool Has(Plan p,string name,string token){
         return p.Before[name]!=null && System.Text.Encoding.UTF8.GetString(p.Before[name]).Contains(token);
     }
-    // Keep v9 routing material frozen. This identifies a game path, never a trusted binary.
-    const string LegacyHash="B6315367648D7A5BB7B4F275B627881A241E51EFD19FF43E8C34771E7C138574";
-    static bool LegacyCatalog(byte[] bytes){
-        if(bytes==null)return false;
-#if ISOLATED_TESTS
-        if(Same(bytes,Utf.GetBytes("mock v9 DLL")))return true;
-#endif
-        return Sha(bytes)==LegacyHash;
-    }
     static string RegistryId(string dll){
-        return Sha(Utf.GetBytes(Text("stamp")+dll+"\n"+LegacyHash));
+        return Sha(Utf.GetBytes(dll));
     }
     static byte[] HelperManifest(byte[] action){
         return Utf.GetBytes(Text("info").Replace("@MD5@",Hash(action,MD5.Create())));
     }
-    // A single installation keeps the original v9 bytes. The DLC always gets
-    // its local action. Only the Documents copy needs to know about other games.
-    static byte[] HelperAction(IEnumerable<string> paths,bool legacy=false){
+    static byte[] HelperAction(IEnumerable<string> paths){
         string[] libs=paths.OrderBy(d=>d,StringComparer.Ordinal).ToArray();
         if(libs.Length==0)return null;
         string script=Text("action");
-        if(!legacy)script=Once(script,"slot.rejected=found.rejected","slot.rejected=found.rejected\nslot.update=found.update");
         if(libs.Length==1)return Utf.GetBytes(script.Replace("@REG@",RegistryId(libs[0])).Replace("@CATALOG@",libs[0]));
         var lookup=new System.Text.StringBuilder("local catalogs={\n");
         foreach(string dll in libs){
@@ -79,23 +66,24 @@ static partial class Engine {
         return Utf.GetBytes(script);
     }
     static void SharedHelper(Plan p,bool managed){
-        string info=Helper+"\\"+Info,action=Helper+@"\Action.lua",current=CatalogPath(p.Game);
+        string info=Helper+"\\"+Info,action=Helper+@"\Action.lua";
         byte[] old=p.Before[action];
         var paths=new HashSet<string>(CI);
         if(old!=null){
-            // Read only literal paths from our own known template. Do not open files
-            // in other installations, evaluate Lua, or copy code supplied by a mod.
-            foreach(Match m in Regex.Matches(System.Text.Encoding.UTF8.GetString(old),@"\[==\[(.*?)\]==\]")){
+            // Only literal paths from a known template. Never open a different game's files.
+            foreach(Match m in Regex.Matches(Utf.GetString(old),@"\[==\[(.*?)\]==\]")){
                 string dll=m.Groups[1].Value;
-                if(Regex.IsMatch(dll,@"^[A-Za-z]:\\") && dll.EndsWith("\\"+DLC+"\\"+Lib,StringComparison.OrdinalIgnoreCase)
-                    && !dll.Any(c=>c<32 || c>127) && !dll.Contains("]==]"))paths.Add(dll);
+                if(Regex.IsMatch(dll,@"^[A-Za-z]:\\") &&
+                    dll.EndsWith("\\"+DLC+"\\"+Lib,StringComparison.OrdinalIgnoreCase) &&
+                    !dll.Any(c=>c<32 || c>127) && !dll.Contains("]==]"))paths.Add(dll);
             }
-            Owned(Same(old,HelperAction(paths)) || Same(old,HelperAction(paths,true)),p.Location(Helper));
+            Owned(Same(old,HelperAction(paths)),p.Location(Helper));
         }
         if(p.Before[info]!=null){
             Owned(old!=null ? Same(p.Before[info],HelperManifest(old)) :
                 managed && Has(p,info,"12b7b28e-4384-4337-bdca-855387c8b75e"),p.Location(Helper));
         }
+        string current=CatalogPath(p.Game);
         paths.Remove(current);
         if(paths.Count>0){
             p.Remaining[action]=HelperAction(paths);
@@ -115,7 +103,7 @@ static partial class Engine {
         var p=new Plan{Game=Canonical(game),Profile=Canonical(profile),Before=new Dictionary<string,byte[]>(CI)};
         Validate(p.Game);
         p.After=Build(p.Game);
-        string receipt=DLC+"\\"+Receipt, pkg=DLC+"\\"+Pkg;
+        string receipt=DLC+"\\"+Receipt;
         p.After[receipt]=Utf.GetBytes(Marker+Release+"\n");
         foreach(string name in p.After.Keys)p.Before[name]=Read(p.Location(name));
         bool managed=p.Before[receipt]!=null;
@@ -125,23 +113,13 @@ static partial class Engine {
             Owned(body.StartsWith(Marker,StringComparison.Ordinal) && Version.TryParse(body.Substring(Marker.Length).Trim(),out v),p.Location(receipt));
             Check(v<=new Version(Release),"Уже установлена более новая версия "+v+". Используйте её установщик.",
                 "A newer version "+v+" is installed. Use its installer.");
-        }
-        // Never follow a list of arbitrary files from a receipt. Only fixed package names are managed.
-        bool gameFiles=p.Before.Any(x=>x.Key.StartsWith(DLC) && x.Value!=null);
-        if(gameFiles && !managed){
-            var existing=p.Before.Where(x=>x.Key.StartsWith(DLC) && x.Value!=null);
-            if(!Matches(p,pkg) || !existing.All(x=>Matches(p,x.Key))){
-                var legacy=Build(p.Game,true);
-                string lib=DLC+"\\"+Lib;
-                Owned(LegacyCatalog(p.Before[lib]) && existing.All(x=>x.Key==lib || legacy.ContainsKey(x.Key)) &&
-                    legacy.Where(x=>x.Key.StartsWith(DLC)).All(x=>Same(p.Before[x.Key],x.Value)),p.Location(DLC));
-                v=new Version("0.9.1");
-            }
+        }else{
+            Owned(!p.Before.Any(x=>x.Key.StartsWith(DLC) && x.Value!=null),p.Location(DLC));
         }
         SharedHelper(p,managed);
-        p.Version=v!=null?v.ToString():gameFiles?Release:null;
-        p.Mode=p.Version==null?Mode.Install:v!=null && v<new Version(Release)?Mode.Update:Mode.Repair;
-        p.Healthy=p.Mode==Mode.Repair && p.After.Keys.All(n=>!managed && n==receipt || Matches(p,n));
+        p.Version=managed?v.ToString():null;
+        p.Mode=!managed?Mode.Install:v<new Version(Release)?Mode.Update:Mode.Repair;
+        p.Healthy=p.Mode==Mode.Repair && p.After.All(x=>Same(p.Before[x.Key],x.Value));
         return p;
     }
     static void WriteFile(string path,byte[] bytes,byte[] expected){
@@ -166,8 +144,26 @@ static partial class Engine {
             if(Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())Directory.Delete(dir,false);
         });
     }
-    public static string Apply(Plan shown,Mode mode,string backups,Action<int> progress){
-        using(var mutex=new Mutex(false,@"Local\Civ5ModLoader.Setup.1")){
+    static byte[] Locations(Plan p){return Utf.GetBytes(p.Game+"\r\n"+p.Profile+"\r\n");}
+    internal static string CreateBackup(Plan p,string backups){
+        string backup=Path.Combine(backups,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
+        foreach(var x in p.Before.Where(x=>x.Value!=null)){
+            string saved=Path.Combine(backup,x.Key);
+            WriteFile(saved,x.Value,null);
+            if(!Same(Read(saved),x.Value))throw new IOException(saved);
+        }
+        WriteFile(Path.Combine(backup,"locations.txt"),Locations(p),null);
+        return backup;
+    }
+    internal static void VerifyBackup(Plan p,string backups,string backup){
+        Check(CI.Equals(Path.GetDirectoryName(Canonical(backup)),Canonical(backups)) &&
+            Regex.IsMatch(Path.GetFileName(backup),@"\A[0-9]{8}-[0-9]{6}-[a-f0-9]{32}\z") &&
+            Same(Read(Path.Combine(backup,"locations.txt")),Locations(p)) &&
+            p.Before.All(x=>Same(Read(Path.Combine(backup,x.Key)),x.Value)),
+            "Резервная копия не совпадает с установленными файлами.","Backup does not match installed files.");
+    }
+    public static string Apply(Plan shown,Mode mode,string backups,Action<int> progress,string preparedBackup=null){
+        using(var mutex=new Mutex(false,@"Local\NetModLoader.Setup.1")){
             bool locked=false;
             try{
                 try{locked=mutex.WaitOne(0);}catch(AbandonedMutexException){locked=true;}
@@ -181,25 +177,21 @@ static partial class Engine {
 #endif
                 Plan p=Inspect(shown.Game,shown.Profile);
                 Check((mode==p.Mode || mode==Mode.Remove && p.Version!=null) &&
-                    p.Before.All(x=>Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
+                    p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
                     "Файлы изменились. Повторите проверку.","Files changed. Check again.");
                 bool remove=mode==Mode.Remove;
                 var folders=new[]{p.Location(DLC),p.Location(DLC+@"\UI"),p.Location(Helper),Path.Combine(p.Profile,"MODS"),p.Profile};
                 var created=folders.Where(n=>!Directory.Exists(n)).ToArray();
                 var done=new Stack<string>();
-                string backup=null;
+                string backup=preparedBackup;
+                if(backup!=null){
+                    if(!remove)throw new InvalidOperationException();
+                    VerifyBackup(p,backups,backup);
+                }
                 Func<string,byte[]> target=n=>!remove?p.After[n]:p.Remaining.ContainsKey(n)?p.Remaining[n]:null;
                 var keys=p.After.Keys.OrderBy(n=>n.EndsWith(Receipt)?1:0).ToArray();
                 try{
-                    if(p.Before.Values.Any(b=>b!=null)){
-                        backup=Path.Combine(backups,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
-                        foreach(var x in p.Before.Where(x=>x.Value!=null)){
-                            string saved=Path.Combine(backup,x.Key);
-                            WriteFile(saved,x.Value,null);
-                            if(!Same(Read(saved),x.Value))throw new IOException(saved);
-                        }
-                        WriteFile(Path.Combine(backup,"locations.txt"),Utf.GetBytes(p.Game+"\r\n"+p.Profile+"\r\n"),null);
-                    }
+                    if(backup==null && p.Before.Values.Any(b=>b!=null))backup=CreateBackup(p,backups);
                     int i=0;
                     foreach(string name in keys){
                         byte[] bytes=target(name);

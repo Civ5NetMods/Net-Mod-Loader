@@ -1,4 +1,30 @@
-# Windows lab signer. Private key stays in this user's CNG key store.
+# Windows CNG signers. Private keys never enter build directories.
+function Get-ReleaseChannel {
+ $cfg=Get-Content -LiteralPath "$PSScriptRoot\..\installer\channel.json" -Raw -Encoding UTF8|ConvertFrom-Json
+ if(!$cfg.repository -or $cfg.modulePublicKey -ceq $cfg.publicKey){throw 'Missing repository or distinct signing keys'}
+ foreach($pin in $cfg.modulePublicKey,$cfg.publicKey){
+  if($pin -cnotmatch '\A[A-Za-z0-9+/]{96}\z'){throw 'Missing or invalid P-256 pin'}
+  $blob=[Convert]::FromBase64String($pin)
+  if([Text.Encoding]::ASCII.GetString($blob,0,4) -cne 'ECS1'){throw 'Expected ECDSA P-256'}
+  $pub=[Security.Cryptography.CngKey]::Import($blob,[Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
+  $pub.Dispose()
+ }
+ return $cfg
+}
+function Open-ReleaseSigner([ValidateSet('Modules','Updates')]$Role){
+ $cfg=Get-ReleaseChannel
+ $pin=if($Role -eq 'Modules'){$cfg.modulePublicKey}else{$cfg.publicKey}
+ $key=[Security.Cryptography.CngKey]::Open("Civ5NetMods-$Role")
+ try{
+  if($key.ExportPolicy -ne 'None' -or $key.KeyUsage -ne 'Signing' -or
+    [Convert]::ToBase64String($key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)) -cne $pin){
+   throw "Wrong key or policy for $Role"
+  }
+  $ec=[Security.Cryptography.ECDsaCng]::new($key)
+  $ec.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256
+  return $ec
+ }finally{$key.Dispose()}
+}
 $ErrorActionPreference='Stop'
 function Open-LabSigner {
  $name='Civ5ModLoader-local-test-v9'
@@ -11,7 +37,7 @@ function Open-LabSigner {
  try{$ec=[Security.Cryptography.ECDsaCng]::new($key);$ec.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256;return $ec}
  finally{$key.Dispose()}
 }
-function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Version,[int]$Api=1,[bool]$Enabled=$true,[string]$Method='',[int]$Expected=0){
+function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Version,[int]$Api=1,[bool]$Enabled=$true,[string]$Method='',[int]$Expected=0,[switch]$Release){
  if($Id -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,30}$' -or $Name -cnotmatch '^[A-Za-z0-9 ._-]{1,47}$' -or ($Method -and $Method -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,46}$') -or $Version -lt 1 -or $Api -lt 1 -or $Api -gt 65535){throw 'Invalid metadata'}
  $names=@("Civ5$Id.dll","C5ML$($Id)Session.lua","C5ML$($Id)Session.xml","C5ML$($Id)Lobby.lua","C5ML$($Id)Lobby.xml")
  $body=[byte[]]::new(308)
@@ -40,7 +66,7 @@ function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Versio
  [Text.Encoding]::ASCII.GetBytes($Id).CopyTo($body,20)
  [Text.Encoding]::ASCII.GetBytes($Name).CopyTo($body,52)
  [Text.Encoding]::ASCII.GetBytes($Method).CopyTo($body,100)
- $key=Open-LabSigner
+ $key=if($Release){Open-ReleaseSigner Modules}else{Open-LabSigner}
  $target=Join-Path $Path 'C5ML.module'
  try{
     if(Test-Path -LiteralPath $target){
