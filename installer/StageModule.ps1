@@ -4,6 +4,7 @@ param(
  [Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9_]{0,30}$')][string]$Id,
  [Parameter(Mandatory)][string]$Notes,
  [Parameter(Mandatory)][string]$NotesRu,
+ [ValidatePattern('\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z')][string]$ReleaseVersion,
  [switch]$Release
 )
 $ErrorActionPreference='Stop'
@@ -24,12 +25,14 @@ try{
  $sha=[Security.Cryptography.SHA256]::Create()
  try{$hash=[BitConverter]::ToString($sha.ComputeHash($zip)).Replace('-','')}finally{$sha.Dispose()}
  $meta=[ordered]@{product=$Id;version=[string]$version;size=$zip.Length;sha256=$hash;notes=$Notes;notesRu=$NotesRu}
+ if($ReleaseVersion){$meta.releaseVersion=$ReleaseVersion}
  $bytes=[Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Compress))
  $sig=$key.SignData($bytes)
  if($sig.Length -ne 64 -or !$key.VerifyData($bytes,$sig)){throw 'Invalid signature'}
 }finally{$key.Dispose()}
 $parent=Join-Path $file.DirectoryName $Id
-$folder=Join-Path $parent "v$version"
+$tag=if($ReleaseVersion){$ReleaseVersion}else{$version}
+$folder=Join-Path $parent "v$tag"
 if(Test-Path -LiteralPath $folder){throw 'Module already staged'}
 $temp=Join-Path $parent ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($temp)

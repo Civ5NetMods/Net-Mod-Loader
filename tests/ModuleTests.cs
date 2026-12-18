@@ -63,7 +63,7 @@ static class ModuleTests {
             var repo=ModulePackage.Repository("Civ5NetMods/Net-Mod-Loader",id);
             Check(repo=="Civ5NetMods/Host-Guard","repo");
             var bytes=Zip(after);
-            var meta=new ReleaseInfo{product=id,version="2",size=bytes.Length,sha256=Engine.Sha(bytes),notes="Host notes",notesRu="Тест"};
+            var meta=new ReleaseInfo{product=id,version="2",releaseVersion="1.0.1",size=bytes.Length,sha256=Engine.Sha(bytes),notes="Host notes",notesRu="Тест"};
             var json=Utf(new JavaScriptSerializer().Serialize(meta));var sig=key.SignData(json);
             var loader=new ReleaseInfo{product="NetModLoader",version="1.0.0",size=5,sha256=Engine.Sha(bytes),notes="Test",notesRu="Тест"};
             var raw=Utf(new JavaScriptSerializer().Serialize(loader));
@@ -74,7 +74,7 @@ static class ModuleTests {
                 hits++;
                 if(url=="https://raw.githubusercontent.com/Civ5NetMods/Net-Mod-Loader/main/versions.json")
                     return VersionCatalog.Sign(new[]{setup,new SignedRecord(json,sig)},updates);
-                Check(url==baseUrl+"download/v2/HostGuard.zip" && max==bytes.Length,"module URL");
+                Check(url==baseUrl+"download/v1.0.1/HostGuard.zip" && max==bytes.Length,"module URL");
                 progress(100);return bytes;
             };
             var u=new Update(new ReleaseFeed(cache,"Civ5NetMods/Net-Mod-Loader",pub,pin,fetch),"1",id);
@@ -85,12 +85,12 @@ static class ModuleTests {
             sig[0]^=1;Reject(()=>run(2,""));sig[0]^=1;
             Reject(()=>ReleaseInfo.Verify(json,sig,pin,"OtherMod"));
             Check(run(3,"9")==2 && !u.Ready(meta),"release changed");
-            bytes[0]^=1;Reject(()=>run(3,"2"));bytes[0]^=1;
-            Check(run(3,"2")==3 && prepared==null,"module download");
+            bytes[0]^=1;Reject(()=>run(3,"1.0.1"));bytes[0]^=1;
+            Check(run(3,"1.0.1")==3 && prepared==null,"module download");
             Match(folder,before);
             File.WriteAllText(u.FileFor(meta),"tampered");
-            Check(run(4,"2")==2 && prepared==null,"tampered cache");
-            Check(run(3,"2")==3 && run(4,"2")==4 && prepared!=null,"verified handoff");
+            Check(run(4,"1.0.1")==2 && prepared==null,"tampered cache");
+            Check(run(3,"1.0.1")==3 && run(4,"1.0.1")==4 && prepared!=null,"verified handoff");
             Reject(()=>mod.Unpack(new MemoryStream(Zip(before)),1));
             Reject(()=>mod.Unpack(new MemoryStream(Zip(Package(key,"OtherMod",2))),2));
             after["../out.txt"]=Utf("foreign");

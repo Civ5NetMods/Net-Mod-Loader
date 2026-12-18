@@ -106,7 +106,7 @@ static void pushBatch(VM *L){
         targets[t].state=state;
         lua_createtable(L,0,4);
         integer(L,"state",state);
-        if(state==2||state==3){
+        if(state==1||state==2||state==3){
             copyField(targets[t].version,16,offset+4);
             copyField(enNotes,sizeof enNotes,offset+32);
             copyField(ruNotes,sizeof ruNotes,offset+2048);

@@ -78,7 +78,8 @@ local function run(ru,offline,mode)
                     if mode=="count" and i==0 then state=2 end
                     if mode=="count" and i==6 then state=3 end
                     if mode=="refresh" then state=p==1 and (i==1 and 9 or 1) or (i<2 and 2 or 1) end
-                    rows[i]={state=state,version="2",notes="changes",notesRu="изменения"}
+                    if mode=="current" and i==1 then state=1 end
+                    rows[i]={state=state,version=mode=="current" and "1.0.0" or "2",notes="changes",notesRu="изменения"}
                 end
                 return {state=1,target=0,items=rows}
             end
@@ -106,6 +107,11 @@ local function run(ru,offline,mode)
             local c=Controls["C5ML"..name]
             assert(c.click and not c.hidden and not c.disabled,name)
             c.click()
+        end
+        if mode=="current" then
+            tick();tick()
+            assert(Controls.C5MLName1.text=="Host Guard  v1.0.0" and Controls.C5MLOpen.text==caption)
+            return
         end
         if mode=="unavailable" then
             for i=1,16 do tick() end
@@ -249,7 +255,7 @@ run(true,true);run(false,true);run(true,false);run(false,false)
 for _,ru in ipairs({true,false}) do
     run(ru,true,"loader");run(ru,false,"loader")
 end
-for _,mode in ipairs({"offline","queued","remove","update","count","refresh","unavailable"}) do
+for _,mode in ipairs({"offline","queued","remove","update","count","refresh","current","unavailable"}) do
     run(true,mode=="offline",mode);run(false,mode=="offline",mode)
 end
 return "PASS single catalog check, refresh, network failure, update counts 0-3 across pages and downloads, loader removal online/offline, module checks, download, notes, removal, cancel, target paging, fixed loader row, empty list, pagination, Host Guard toggle, offline, progress, notes, exit RU/EN"

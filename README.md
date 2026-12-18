@@ -1,12 +1,20 @@
 # Net Mod Loader
 
+[**Скачать / Download Net Mod Loader v0.9.2 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.2/NetModLoaderSetup.exe)
+
+Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
+
+Close the game and run `NetModLoaderSetup.exe`. After installation, open **Multiplayer Mods** in the main menu.
+
 A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer Mods** menu and leaves the original game executables and GameCore intact. Requires Brave New World. [Host Guard](https://github.com/Civ5NetMods/Host-Guard) is distributed separately.
 
 Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Под ней можно включать и выключать модули. В сборке для разработки канал обновлений по умолчанию отключён.
 
 [Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
 
-## Сборка
+[Host Guard v1.0.0 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.0/HostGuard.zip)
+
+## Сборка для разработчиков
 
 Используйте Windows PowerShell 5.1, .NET Framework 4.8, Node.js 24 и LLVM с поддержкой x86 под Windows. В каталоге LLVM должны быть `clang.exe`, `llvm-dlltool.exe` и `ld.lld.exe`. Добавьте его в PATH или задайте переменную среды `CIV5_LLVM`. Для тестов укажите в переменной `$Game` полный путь к вашей копии Civilization V с Brave New World. Игра для тестов не запускается.
 

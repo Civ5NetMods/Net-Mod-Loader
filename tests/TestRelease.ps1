@@ -76,11 +76,11 @@ function Open-ReleaseSigner($Role){
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,"$Id/$($file.Name)")
    }
   }finally{$zip.Dispose()}
-  & "$test\installer\StageModule.ps1" -Release -Id $Id -Archive $archive -Notes Test -NotesRu Test
+  & "$test\installer\StageModule.ps1" -Release -Id $Id -Archive $archive -ReleaseVersion "1.0.$($Version-1)" -Notes Test -NotesRu Test
  }
  $first=New-TestModule HostGuard 1 'return 1'
  $all=Read-TestCatalog
- if($all.Count -ne 2 -or $all['HostGuard'].version -ne '1'){throw 'Missing automatic module entry'}
+ if($all.Count -ne 2 -or $all['HostGuard'].version -ne '1' -or $all['HostGuard'].releaseVersion -ne '1.0.0' -or (Split-Path $first -Leaf) -ne 'v1.0.0'){throw 'Missing automatic module entry'}
  $other=New-TestModule OtherMod 1 'return true'
  $second=New-TestModule HostGuard 2 'return 2'
  $null=& "$test\installer\StageCatalog.ps1" -Loader $folder -SigningKey $ec.Key

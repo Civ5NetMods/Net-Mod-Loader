@@ -10,6 +10,8 @@ using System.Web.Script.Serialization;
 public sealed class ReleaseInfo {
     public string product {get;set;}
     public string version {get;set;}
+    public string releaseVersion {get;set;}
+    public string DisplayVersion(){return releaseVersion??version;}
     public string sha256 {get;set;}
     public string notes {get;set;}
     public string notesRu {get;set;}
@@ -21,6 +23,7 @@ public sealed class ReleaseInfo {
         int number;
         if(module==null ? !Regex.IsMatch(x.version??"", @"\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z")
             : !Int32.TryParse(x.version,out number) || number<1 || number.ToString()!=x.version)throw new InvalidDataException();
+        if(x.releaseVersion!=null && (module==null || !Regex.IsMatch(x.releaseVersion,@"\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z")))throw new InvalidDataException();
         if(!Regex.IsMatch(x.sha256??"",@"\A[A-F0-9]{64}\z") || x.size<=0 || x.size>16*1024*1024)throw new InvalidDataException();
         foreach(var note in new[]{x.notes,x.notesRu})
             if(String.IsNullOrWhiteSpace(note)||note.Length>600||note.Any(c=>Char.IsControl(c)||c=='['||c==']'))throw new InvalidDataException();
@@ -114,6 +117,9 @@ public static class VersionCatalog {
             if(entries.TryGetValue(id,out old)){
                 int order=setup?new Version(info.version).CompareTo(new Version(old.version)):
                     Int32.Parse(info.version).CompareTo(Int32.Parse(old.version));
+                if(old.releaseVersion!=null && (info.releaseVersion==null ||
+                    Math.Sign(new Version(info.releaseVersion).CompareTo(new Version(old.releaseVersion)))!=Math.Sign(order)))
+                    throw new InvalidDataException("Release and package versions must advance together for "+id);
                 if(old.product!=id || order<0 || (order==0 && (old.sha256!=info.sha256 || old.size!=info.size)))
                     throw new InvalidDataException("Conflicting version for "+id+" v"+info.version);
                 int index=rows.FindIndex(r=>Json().Deserialize<ReleaseInfo>(r.body).product==id);

@@ -98,11 +98,13 @@ sealed class Update {
         var entries=snapshot??feed.Load(op==2);
         ReleaseInfo x;
         if(!entries.TryGetValue(module??VersionCatalog.Loader,out x) || x.product!=(module??VersionCatalog.Loader))return 9;
+        int order=module==null?new Version(x.version).CompareTo(new Version(current)):Int32.Parse(x.version).CompareTo(Int32.Parse(current));
+        if(order<0)return 1;
         show(x);
-        if(module==null?new Version(x.version)<=new Version(current):Int32.Parse(x.version)<=Int32.Parse(current))return 1;
-        if(op>=3 && expected!=x.version)return 2;
+        if(order==0)return 1;
+        if(op>=3 && expected!=x.DisplayVersion())return 2;
         if(op==3 && !Ready(x)){
-            byte[] data=feed.Get(source+"download/v"+x.version+"/"+asset,x.size,progress);
+            byte[] data=feed.Get(source+"download/v"+x.DisplayVersion()+"/"+asset,x.size,progress);
             using(var f=new MemoryStream(data))if(!x.Valid(f))throw new InvalidDataException();
             Directory.CreateDirectory(Path.GetDirectoryName(FileFor(x)));
             Save(FileFor(x),data);
@@ -250,7 +252,7 @@ static class Worker {
         return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
     }
     static void Show(MemoryMappedViewAccessor view,int offset,ReleaseInfo x){
-        Put(view,offset+4,x.version);Put(view,offset+32,x.notes);Put(view,offset+2048,x.notesRu);
+        Put(view,offset+4,x.DisplayVersion());Put(view,offset+32,x.notes);Put(view,offset+2048,x.notesRu);
     }
     internal static int CheckAll(MemoryMappedViewAccessor view,ReleaseFeed feed,int op,string loaderVersion,string pin){
         int count=view.ReadInt32(4140);

@@ -61,6 +61,7 @@
         for i=1,rows do
             local s=at(i)
             if s then
+                Controls["C5MLName"..i]:SetText(s.spec.name.."  v"..tostring(s.spec.releaseVersion or s.spec.version))
                 draw(s,Controls["C5MLModStatus"..i],Controls["C5MLModUpdateLabel"..i],
                     Controls["C5MLModUpdate"..i],Controls["C5MLModNotes"..i])
                 Controls["C5MLRemove"..i]:SetDisabled(not s.managed or closing() or requested~=nil or active==s)
@@ -75,14 +76,14 @@
         if closing() or details then return end
         details={item=s,op=op}
         local spec=s.spec
-        local title=spec.name.."  v"..(s.version or tostring(spec.version))
+        local title=spec.name.."  v"..(s.version or tostring(spec.releaseVersion or spec.version))
         local body=(ru and s.notesRu or s.notes) or ""
         if op==6 then
             title=tr("Удалить Net Mod Loader?","Remove Net Mod Loader?")
             body=tr("Игра закроется. Загрузчик будет удалён из этой копии игры. Сетевые моды останутся на диске, но не будут работать в этой копии до повторной установки загрузчика. Все настройки и пользовательские данные сохранятся.",
                 "The game will close. Net Mod Loader will be removed from this installation. Multiplayer mods will stay on disk but will stop working here until you reinstall the loader. All settings and user data will be kept.")
         elseif op==5 then
-            title=tr("Удалить ","Remove ")..spec.name.."  v"..tostring(spec.version).."?"
+            title=tr("Удалить ","Remove ")..spec.name.."  v"..tostring(spec.releaseVersion or spec.version).."?"
             body=tr("Игра закроется. Мод будет удалён из общей папки MODS для всех копий игры. Резервная копия мода, настройки, баны и история ников сохранятся.",
                 "The game will close. This removes the mod from the shared MODS folder for all installations. A backup, settings, bans and nickname history will be kept.")
         elseif op==4 then
@@ -121,6 +122,7 @@
                     local row=x.items and x.items[spec.target]
                     item.state=row and row.state or (x.state==7 and 7 or 5)
                     item.version=row and row.version
+                    if item.state==1 and item.version and item.version~="" then spec.releaseVersion=item.version end
                     item.notes,item.notesRu=row and row.notes,row and row.notesRu
                     item.op=nil
                 end
