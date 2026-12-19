@@ -1,6 +1,6 @@
 # Net Mod Loader
 
-[**Скачать / Download Net Mod Loader v0.9.5 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.5/NetModLoaderSetup.exe)
+[**Скачать / Download Net Mod Loader v0.9.6 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.6/NetModLoaderSetup.exe)
 
 Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
 
@@ -12,7 +12,7 @@ A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer
 
 [Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
 
-[Host Guard v1.0.1 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.1/HostGuard.zip)
+[Host Guard v1.0.2 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.2/HostGuard.zip)
 
 ## Сборка для разработчиков
 

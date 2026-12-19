@@ -287,7 +287,7 @@ static int update(VM *L){
         targets[t].pending=0;
         lua_pushinteger(L,1);return 1;
     }
-    // Explicit install-and-subscribe confirmation. No publication ID from Lua.
+    // Install-and-subscribe button action. No publication ID from Lua.
     if(op==14){
         int queued=t>=MAX_TARGETS && !targets[t].installed && managedProduct(targets[t].id) && schedule(4,t);
         if(queued)targets[t].subscribe=1;

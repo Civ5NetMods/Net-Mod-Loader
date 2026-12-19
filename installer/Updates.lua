@@ -77,6 +77,19 @@
         end
         return count,downloads,onExit
     end
+    -- Color sets from the Civ V UI atlas. Reset both labels when a row is reused.
+    local red,yellow,green,neutral="Red_Black","Gold_Medal","Green_Chat","Beige_Black_Alpha"
+    local stateColors={ready=green,inactive=yellow,pending=yellow,api=yellow,version=yellow}
+    local function updateColor(s)
+        if s.job then
+            if removing(s) or s.job.failed then return red end
+            return yellow
+        end
+        if s.liveError or s.installError then return red end
+        if hasUpdate(s) then return s.spec.offer and neutral or yellow end
+        if s.state==0 or s.state==1 or s.state==6 or s.state==9 then return neutral end
+        return red
+    end
     local function fields(s)
         local j=s.job
         if j and j.live and j.installing then
@@ -106,15 +119,22 @@
         elseif s.state==7 then return tr("Ошибка проверки","Verification failed")
         else return tr("Ошибка обновления","Update unavailable") end
     end
+    local function withSubscription(s)
+        return s.spec.offer and s.spec.workshop and session and session.workshopFilter==2
+    end
     local function draw(s,status,button,label,remove,restore,downloads)
         local msg,action=fields(s)
         local gone=removing(s) and true or false
         local blocked=removing(states[loader]) or (q.active and q.active.check)
+        if s.spec~=loader then status:SetColorByName(updateColor(s)) end
         status:SetText(msg)
         label:SetText(action or "")
         button:SetHide(not action)
         button:SetDisabled(closing() or not action or (not s.job and (not configured or blocked or false)))
-        button:SetToolTipString(s.job and msg or s.spec.offer and tr("Установить сейчас","Install now") or canLive(s) and tr("Обновить сейчас","Update now") or tr("Применится при выходе из игры","Applies when you exit the game"))
+        button:SetToolTipString(s.job and msg or
+            withSubscription(s) and tr("Установить и подписаться в Steam","Install and subscribe on Steam") or
+            s.spec.offer and tr("Установить сейчас","Install now") or
+            canLive(s) and tr("Обновить сейчас","Update now") or tr("Применится при выходе из игры","Applies when you exit the game"))
         remove:SetHide(s.spec.offer==true or s.job~=nil)
         local conflict=s.spec==loader and downloads>0
         remove:SetDisabled(not s.managed or closing() or conflict or applying())
@@ -168,13 +188,18 @@
                 if s.job and s.job.live then Controls["C5MLToggle"..i]:SetDisabled(true) end
                 Controls["C5MLToggle"..i]:SetHide(hide)
                 Controls["C5MLToggleLabel"..i]:SetHide(hide)
-                Controls["C5MLState"..i]:SetHide(removing(s) or false)
+                local state=Controls["C5MLState"..i]
+                state:SetHide(removing(s) or false)
                 if spec.offer then
-                    Controls["C5MLState"..i]:SetText(tr("Не установлен","Not installed"))
+                    state:SetColorByName(neutral)
+                    state:SetText(tr("Не установлен","Not installed"))
                 elseif not removing(s) then
                     local e=entry(spec)
                     if e.next~=nil and e.next~=e.enabled then
-                        Controls["C5MLState"..i]:SetText(e.next and tr("Вкл после перезапуска","On after restart") or tr("Выкл после перезапуска","Off after restart"))
+                        state:SetColorByName(e.next and yellow or red)
+                        state:SetText(e.next and tr("Вкл после перезапуска","On after restart") or tr("Выкл после перезапуска","Off after restart"))
+                    else
+                        state:SetColorByName(stateColors[e.state] or red)
                     end
                 end
                 draw(s,Controls["C5MLModStatus"..i],update,Controls["C5MLModUpdateLabel"..i],
@@ -186,23 +211,15 @@
         details=nil
         Controls.C5MLNotes:SetHide(true)
     end
-    local function dialog(s,remove,subscribe)
+    local function dialog(s,remove)
         if closing() or details or s.job then return end
-        details={item=s,remove=remove,subscribe=subscribe}
+        details={item=s,remove=remove}
         local title=s.spec.name.."  v"..tostring(s.version or s.spec.version)
         local body=(ru and s.notesRu or s.notes) or ""
-        if subscribe then
-            title=tr("Установить ","Install ")..s.spec.name.."?"
-            body=tr("После установки загрузчик подпишет вас на мод в мастерской Steam, если вы ещё не подписаны. Обновлениями и удалением управляет Net Mod Loader.",
-                "After installation the loader will subscribe you to this mod in Steam Workshop if needed. Net Mod Loader manages updates and removal.")
-        elseif remove and s.spec~=loader then
+        if remove and s.spec~=loader then
             title=tr("Удалить ","Remove ")..s.spec.name.."?"
-            body=tr("Файлы мода будут удалены сейчас. Настройки и данные сохранятся.",
-                "Mod files will be removed now. Settings and saved data will be kept.")
-            if s.spec.workshop then
-                body=body..tr(" Если есть подписка в мастерской Steam, игра отменит её.",
-                    " If you are subscribed in Steam Workshop, the game will unsubscribe you.")
-            end
+            body=tr("Все файлы мода будут удалены с компьютера. Удалить?",
+                "All mod files will be deleted from your computer. Remove?")
         elseif remove then
             title=tr("Удалить Net Mod Loader?","Remove Net Mod Loader?")
             body=tr("После выхода из игры загрузчик будет удалён из этой копии игры последним. Остальные сетевые моды останутся на диске, но не будут работать в этой копии до повторной установки загрузчика. Все настройки и пользовательские данные сохранятся.",
@@ -210,16 +227,16 @@
         end
         Controls.C5MLNotesTitle:SetText(title)
         Controls.C5MLNotesBody:SetText(body)
-        Controls.C5MLInstall:SetHide(not remove and not subscribe)
-        Controls.C5MLInstallLabel:SetText(subscribe and tr("Установить","Install") or tr("Удалить","Remove"))
-        Controls.C5MLDismissLabel:SetText((remove or subscribe) and tr("Отмена","Cancel") or tr("Назад","Back"))
+        Controls.C5MLInstall:SetHide(not remove)
+        Controls.C5MLInstallLabel:SetText(tr("Удалить","Remove"))
+        Controls.C5MLDismissLabel:SetText(remove and tr("Отмена","Cancel") or tr("Назад","Back"))
         Controls.C5MLNotes:SetHide(false)
     end
     local function send(op,target)
         local ok,result=pcall(query,op,target,ru and 1 or 0)
         return ok and result==1
     end
-    local function change(s,op,subscribe)
+    local function change(s,op)
         if not s or not s.managed or closing() or details then return false end
         if s.job and s.job.installing then return false end
         if op==7 then
@@ -228,7 +245,8 @@
         elseif op==4 then
             if not configured or not hasUpdate(s) or removing(states[loader]) or (q.active and q.active.check) then return false end
         elseif s.spec.offer then return false end
-        if not send(subscribe and 14 or op,s.spec.target) then
+        local request=op==4 and withSubscription(s) and 14 or op
+        if not send(request,s.spec.target) then
             Controls.C5MLFooter:SetText(tr("Не удалось изменить очередь","Could not edit queue"))
             return false
         end
@@ -403,9 +421,7 @@
     end
     local function action(s)
         if not s or removing(s) then return end
-        if not s.job and s.spec.offer and s.spec.workshop and session.workshopFilter==2 then
-            dialog(s,false,true)
-        elseif change(s,s.job and 7 or 4) then render();advance() end
+        if change(s,s.job and 7 or 4) then render();advance() end
     end
     Controls.C5MLLoaderName:SetText(loader.name.."  v"..loader.version)
     Controls.C5MLCurrent:SetText(tr("Статус","Status"))
@@ -451,13 +467,11 @@
     click(Controls.C5MLRestoreLoader,function() if change(states[loader],7) then render() end end)
     click(Controls.C5MLDismiss,dismiss)
     click(Controls.C5MLInstall,function()
-        if not details or not (details.remove or details.subscribe) then return end
-        local s,subscribe=details.item,details.subscribe
+        if not details or not details.remove then return end
+        local s=details.item
         dismiss()
         if states[s.spec]~=s then return end
-        if subscribe then
-            if change(s,4,true) then render();advance() end
-        elseif s.spec==loader then
+        if s.spec==loader then
             if change(s,6) then render() end
         elseif canLive(s) and change(s,5) then render();advance() end
     end)
