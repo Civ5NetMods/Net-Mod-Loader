@@ -225,6 +225,9 @@ public sealed class ModulePackage {
             Write(dest,pair.Value,null);
             Require(Read(dest,Limit).SequenceEqual(pair.Value));
         }
+        string info=id+".modinfo";
+        var workshop=Installing || next==null?null:WorkshopUpdate.Prepare(
+            Path.GetDirectoryName(mods),Path.Combine(folder,info),info,files,target);
         var changed=new Stack<string>();
         var names=files.Keys.Union(target.Keys).OrderBy(n=>n==Record?1:0).ToArray();
         try{
@@ -240,6 +243,7 @@ public sealed class ModulePackage {
                 string path=Path.Combine(folder,name);
                 Require(target.ContainsKey(name)?Read(path,Limit).SequenceEqual(target[name]):!File.Exists(path));
             }
+            if(workshop!=null)workshop.Commit();
             if(next==null && !Directory.EnumerateFileSystemEntries(folder).Any())Directory.Delete(folder,false);
             return backup;
         }catch(Exception error){
@@ -247,7 +251,10 @@ public sealed class ModulePackage {
             foreach(string name in changed){
                 byte[] before,after;
                 files.TryGetValue(name,out before);target.TryGetValue(name,out after);
-                try{Write(Path.Combine(folder,name),before,after);}catch{restored=false;}
+                try{
+                    Write(Path.Combine(folder,name),before,after);
+                    if(workshop!=null && name==info)workshop.RestoreStamp();
+                }catch{restored=false;}
             }
             if(created)try{Directory.Delete(folder,false);}catch(IOException){restored=false;}
             throw new IOException((restored?"Rolled back. ":"Incomplete rollback. ")+backup,error);

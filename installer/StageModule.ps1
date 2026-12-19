@@ -16,7 +16,7 @@ $file=Get-Item -LiteralPath $Archive
 if($file.Length -lt 1 -or $file.Length -gt 16MB){throw 'Expected a ZIP up to 16 MiB'}
 $zip=[IO.File]::ReadAllBytes($file.FullName)
 if(!('ModulePackage' -as [type])){
- Add-Type -Path "$PSScriptRoot\ModulePackage.cs","$PSScriptRoot\VersionCatalog.cs" -ReferencedAssemblies System.dll,System.Core.dll,System.Xml.dll,System.IO.Compression.dll,System.Web.Extensions.dll
+ Add-Type -Path "$PSScriptRoot\ModulePackage.cs","$PSScriptRoot\WorkshopUpdate.cs","$PSScriptRoot\VersionCatalog.cs" -ReferencedAssemblies System.dll,System.Core.dll,System.Xml.dll,System.IO.Compression.dll,System.Web.Extensions.dll
 }
 $key=if($Release){Open-ReleaseSigner Modules}else{Open-LabSigner}
 try{

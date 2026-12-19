@@ -14,7 +14,7 @@ static class ModuleTests {
         throw new Exception("Unsafe module accepted");
     }
     static byte[] Utf(string s){return Encoding.UTF8.GetBytes(s);}
-    static Dictionary<string,byte[]> Package(ECDsaCng key,string id,int version){
+    internal static Dictionary<string,byte[]> Package(ECDsaCng key,string id,int version){
         var files=new Dictionary<string,byte[]>();
         var body=new byte[308];
         Utf("CML1").CopyTo(body,0);BitConverter.GetBytes(version).CopyTo(body,4);
@@ -138,6 +138,7 @@ static class ModuleTests {
             string pub=Convert.ToBase64String(updates.Key.Export(CngKeyBlobFormat.EccPublicBlob));
             key.HashAlgorithm=CngAlgorithm.Sha256;
             string pin=Convert.ToBase64String(key.Key.Export(CngKeyBlobFormat.EccPublicBlob));
+            WorkshopTests.Run(root,key,pin);
             const string id="HostGuard";
             var before=Package(key,id,1);var after=Package(key,id,2);
             foreach(var pair in before)File.WriteAllBytes(Path.Combine(folder,pair.Key),pair.Value);

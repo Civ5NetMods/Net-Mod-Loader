@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 $cfg=Get-ReleaseChannel
 if(!$Loader -and !$Modules.Count){throw 'Supply a staged loader or at least one staged module.'}
 if(!('VersionCatalog' -as [type])){
- Add-Type -Path "$PSScriptRoot\ModulePackage.cs","$PSScriptRoot\VersionCatalog.cs" -ReferencedAssemblies System.dll,System.Core.dll,System.Xml.dll,System.IO.Compression.dll,System.Web.Extensions.dll
+ Add-Type -Path "$PSScriptRoot\ModulePackage.cs","$PSScriptRoot\WorkshopUpdate.cs","$PSScriptRoot\VersionCatalog.cs" -ReferencedAssemblies System.dll,System.Core.dll,System.Xml.dll,System.IO.Compression.dll,System.Web.Extensions.dll
 }
 function Resolve-ReleaseFolder([string]$Path){
  $item=Get-Item -LiteralPath $Path

@@ -228,7 +228,12 @@ static partial class Engine {
                     p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
                     "Файлы изменились. Повторите проверку.","Files changed. Check again.");
                 bool remove=mode==Mode.Remove;
-                if(mode==Mode.Update)IncludeWorkshopSetup(p);
+                WorkshopUpdate workshop=null;
+                const string info=Helper+@"\NetModLoaderSetup.modinfo";
+                if(mode==Mode.Update){
+                    IncludeWorkshopSetup(p);
+                    workshop=WorkshopUpdate.Prepare(p.Profile,p.Location(info),info,p.Before,p.After);
+                }
                 var folders=new[]{p.Location(DLC),p.Location(DLC+@"\UI"),p.Location(Helper),Path.Combine(p.Profile,"MODS"),p.Profile};
                 var created=folders.Where(n=>!Directory.Exists(n)).ToArray();
                 var done=new Stack<string>();
@@ -250,13 +255,17 @@ static partial class Engine {
                         if(progress!=null)progress(++i*100/keys.Length);
                     }
                     foreach(string n in keys)if(!Same(Read(p.Location(n)),target(n)))throw new IOException(p.Location(n));
+                    if(workshop!=null)workshop.Commit();
                     if(remove)Cleanup(folders.Take(3));
                     return backup;
                 }catch(Exception e){
                     var failed=new List<string>();
                     while(done.Count!=0){
                         string n=done.Pop();
-                        try{WriteFile(p.Location(n),p.Before[n],target(n));}catch(Exception){failed.Add(p.Location(n));}
+                        try{
+                            WriteFile(p.Location(n),p.Before[n],target(n));
+                            if(workshop!=null && n==info)workshop.RestoreStamp();
+                        }catch(Exception){failed.Add(p.Location(n));}
                     }
                     Cleanup(created);
                     string message=failed.Count==0?T("Изменения отменены.","Changes rolled back."):

@@ -65,6 +65,7 @@ static class UpdateTests {
         Reject<InvalidOperationException>(()=>Engine.Apply(plan,Mode.Update,backups,null));
         Check(File.ReadAllText(setupPath)=="foreign","unrelated installer overwritten");
         File.WriteAllBytes(setupPath,oldSetup);
+        WorkshopTests.Seed(docs,infoPath);
         Reject<IOException>(()=>Engine.Apply(plan,Mode.Update,backups,i=>{
             if(i==100){
                 Check(File.ReadAllBytes(setupPath).SequenceEqual(File.ReadAllBytes(selfPath)) &&
@@ -178,6 +179,8 @@ static class UpdateTests {
                     Check(child.WaitForExit(5000) && done.WaitOne(15000),"setup after process exit");
                 }
             })==4 && launches==1,"handoff");
+            WorkshopTests.Verify(docs,infoPath);
+            Console.WriteLine("PASS Workshop database: installer handoff, metadata and link preserved");
             byte[] updated=File.ReadAllBytes(setupPath);
             Check(updated.SequenceEqual(File.ReadAllBytes(selfPath)) && File.ReadAllText(infoPath)==
                 info.Replace(Md5(oldSetup),Md5(updated)).Replace("0.0.0",Engine.Release),"refresh Workshop EXE and MD5");
