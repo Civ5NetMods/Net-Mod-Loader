@@ -7,9 +7,8 @@ using System.Threading;
 using System.Xml;
 using System.Security.Cryptography;
 
-sealed class NewerLoaderException : InvalidOperationException {
-    public NewerLoaderException(Version version):base(Engine.T("Уже установлена более новая версия "+version+". Используйте её установщик.",
-        "A newer version "+version+" is installed. Use its installer.")){}
+sealed class NewerLoaderException : SetupProblem {
+    public NewerLoaderException(Version version):base(String.Format(UiText.UseNewer,version)){}
 }
 
 enum Mode { Install, Repair, Update, Remove }
@@ -28,8 +27,7 @@ static partial class Engine {
         for(string p=path;!String.IsNullOrEmpty(p);p=Path.GetDirectoryName(p)){
             try{
                 Check((File.GetAttributes(p)&FileAttributes.ReparsePoint)==0,
-                    "Путь содержит ссылку или точку перенаправления. Выберите обычную папку.\n"+p,
-                    "Link or reparse point detected. Choose a regular folder.\n"+p);
+                    UiText.Reparse+p);
             }catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
         }
     }
@@ -37,13 +35,12 @@ static partial class Engine {
     static byte[] Read(string path){
         SafePath(path);
         try{
-            Check(new FileInfo(path).Length<16777216,"Неожиданный размер файла "+path,"Unexpected file size "+path);
+            Check(new FileInfo(path).Length<16777216,UiText.Size+path);
             return File.ReadAllBytes(path);
         }catch(FileNotFoundException){return null;}catch(DirectoryNotFoundException){return null;}
     }
     static void Owned(bool ok,string path){
-        Check(ok,"Не удалось подтвердить, что файлы принадлежат загрузчику. Проверьте папку\n"+path,
-            "Cannot verify loader ownership. Check this folder\n"+path);
+        Check(ok,UiText.Ownership+path);
     }
     static bool Has(Plan p,string name,string token){
         return p.Before[name]!=null && System.Text.Encoding.UTF8.GetString(p.Before[name]).Contains(token);
@@ -51,8 +48,8 @@ static partial class Engine {
     static string RegistryId(string dll){
         return Sha(Utf.GetBytes(dll));
     }
-    static byte[] HelperManifest(byte[] action){
-        return Utf.GetBytes(Text("info").Replace("@MD5@",Hash(action,MD5.Create())));
+    static byte[] HelperManifest(byte[] action,bool previous=false){
+        return Utf.GetBytes(Text(previous?"previousInfo":"info").Replace("@MD5@",Hash(action,MD5.Create())));
     }
     static byte[] HelperAction(IEnumerable<string> paths){
         string[] libs=paths.OrderBy(d=>d,StringComparer.Ordinal).ToArray();
@@ -85,18 +82,20 @@ static partial class Engine {
             }
             Owned(Same(old,HelperAction(paths)),p.Location(Helper));
         }
+        bool previous=old!=null && Same(p.Before[info],HelperManifest(old,true));
         if(p.Before[info]!=null){
-            Owned(old!=null ? Same(p.Before[info],HelperManifest(old)) :
+            Owned(old!=null ? previous || Same(p.Before[info],HelperManifest(old)) :
                 managed && Has(p,info,"12b7b28e-4384-4337-bdca-855387c8b75e"),p.Location(Helper));
         }
         string current=CatalogPath(p.Game);
         paths.Remove(current);
         if(paths.Count>0){
             p.Remaining[action]=HelperAction(paths);
-            p.Remaining[info]=HelperManifest(p.Remaining[action]);
+            // Keep a shared manifest readable by another installation still on the previous build.
+            p.Remaining[info]=HelperManifest(p.Remaining[action],previous);
             paths.Add(current);
             p.After[action]=HelperAction(paths);
-            p.After[info]=HelperManifest(p.After[action]);
+            p.After[info]=HelperManifest(p.After[action],previous);
         }
     }
     // Only the updating installer joins the Workshop pair to this transaction.
@@ -142,7 +141,7 @@ static partial class Engine {
     }
     static string Canonical(string path){
         Check(!String.IsNullOrWhiteSpace(path) && Regex.IsMatch(path,@"^[A-Za-z]:[\\/]"),
-            "Укажите полный путь на локальном диске.","Choose a full path on a local drive.");
+            UiText.LocalPath);
         string full=Path.GetFullPath(path);
         return full.Length>3?full.TrimEnd('\\'):full;
     }
@@ -181,7 +180,7 @@ static partial class Engine {
                 }
                 if(!Same(Read(temp),bytes))throw new IOException(temp);
             }
-            Check(Same(Read(path),expected),"Файл изменился во время операции\n"+path,"File changed during setup\n"+path);
+            Check(Same(Read(path),expected),UiText.FileChanged+path);
             if(bytes==null)File.Delete(path);
             else if(expected==null)File.Move(temp,path);
             else File.Replace(temp,path,null);
@@ -208,25 +207,25 @@ static partial class Engine {
             Regex.IsMatch(Path.GetFileName(backup),@"\A[0-9]{8}-[0-9]{6}-[a-f0-9]{32}\z") &&
             Same(Read(Path.Combine(backup,"locations.txt")),Locations(p)) &&
             p.Before.All(x=>Same(Read(Path.Combine(backup,x.Key)),x.Value)),
-            "Резервная копия не совпадает с установленными файлами.","Backup does not match installed files.");
+            UiText.BackupMismatch);
     }
     public static string Apply(Plan shown,Mode mode,string backups,Action<int> progress,string preparedBackup=null){
         using(var mutex=new Mutex(false,@"Local\NetModLoader.Setup.1")){
             bool locked=false;
             try{
                 try{locked=mutex.WaitOne(0);}catch(AbandonedMutexException){locked=true;}
-                Check(locked,"Установщик уже работает.","Setup is already running.");
+                Check(locked,UiText.Running);
 #if ISOLATED_TESTS
                 string fixture=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests")+"\\";
                 Check(new[]{shown.Game,shown.Profile,backups}.All(path=>Path.GetFullPath(path).StartsWith(fixture,StringComparison.OrdinalIgnoreCase)),
-                    "Путь вне тестовой папки.","Outside test fixture.");
+                    UiText.TestPath);
 #else
-                Check(!Running(),"Сначала закройте Civilization V.","Close Civilization V first.");
+                Check(!Running(),UiText.CloseFirst);
 #endif
                 Plan p=Inspect(shown.Game,shown.Profile);
                 Check((mode==p.Mode || mode==Mode.Remove && p.Version!=null) &&
                     p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
-                    "Файлы изменились. Повторите проверку.","Files changed. Check again.");
+                    UiText.FilesChanged);
                 bool remove=mode==Mode.Remove;
                 WorkshopUpdate workshop=null;
                 const string info=Helper+@"\NetModLoaderSetup.modinfo";
@@ -268,11 +267,11 @@ static partial class Engine {
                         }catch(Exception){failed.Add(p.Location(n));}
                     }
                     Cleanup(created);
-                    string message=failed.Count==0?T("Изменения отменены.","Changes rolled back."):
-                        T("Неполный откат. Проверьте файлы","Incomplete rollback. Check files")+"\n"+String.Join("\n",failed);
+                    string message=failed.Count==0?UiText.RolledBack:
+                        UiText.IncompleteRollback+"\n"+String.Join("\n",failed);
                     if(backup!=null)message+="\n"+backup;
-                    if(e is UnauthorizedAccessException)message+=T("\nПроверьте права записи.","\nCheck write permissions.");
-                    throw new IOException(e.Message+"\n"+message,e);
+                    if(e is UnauthorizedAccessException)message+=UiText.WriteAccess;
+                    throw new SetupFileError(UiText.Describe(e)+"\n"+message,e);
                 }
             }finally{if(locked)mutex.ReleaseMutex();}
         }

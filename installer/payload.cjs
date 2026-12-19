@@ -6,7 +6,8 @@ const helper='12b7b28e-4384-4337-bdca-855387c8b75e';
 const key='__Civ5ModLoader_'+helper.replaceAll('-','_');
 const rows=5;
 const fill=s=>s.replaceAll('@KEY@',key).replaceAll('@ID@',helper).replaceAll('@REGISTRY@','@REG@');
-const panel=get('Panel.lua').replaceAll('@ROWS@',String(rows));
+const panel=get('Panel.lua').replaceAll('@ROWS@',String(rows))
+    .replace('-- @include Strings.lua',()=>get('Strings.lua'));
 const startup=get('Startup.lua'),bridge=get('Bridge.lua'),action=get('Action.lua');
 const items={
  action:fill(action).replace('@LIB@','[==[@CATALOG@]==]'),
@@ -21,6 +22,8 @@ for(const screen of ['LoadMenu','JoiningRoom','MPGameSetupScreen','MultiplayerSe
  const host=['LoadMenu','MPGameSetupScreen'].includes(screen)?get('Host.lua')+'\n':'';
  items[screen+'.lua']=fill(bridge).replaceAll('@KIND@',screen==='StagingRoom'?'Lobby':'Session')+'\n'+host+'-- C5ML end of bridge\n';
 }
+// Older installations share the same helper. Keep its exact English template for ownership checks.
+items.previousInfo=items.info.replace(/ \/ [^<]+(?=<\/(?:Teaser|Description)>)/g,'');
 const q=JSON.stringify;
 const channel=require('./channel.json');
 // The removal worker needs the same file list and helper templates as setup.

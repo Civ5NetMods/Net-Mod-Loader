@@ -8,10 +8,10 @@ using System.Text.RegularExpressions;
 
 static class Handoff {
     public static void Finish(Plan plan,string backup,Func<bool> wait) {
-        if(plan.Mode!=Mode.Update)throw new InvalidOperationException(Engine.T("Установка не требует обновления.","Update not applicable."));
-        if(!wait())throw new TimeoutException(Engine.T("Игра ещё работает. Обновление отложено.","Game still running. Update postponed."));
+        if(plan.Mode!=Mode.Update)throw new SetupProblem(UiText.NotApplicable);
+        if(!wait())throw new TimeoutException(UiText.UpdateTimeout);
         Engine.Apply(plan,Mode.Update,backup,null);
-        if(!Engine.Inspect(plan.Game,plan.Profile).Healthy)throw new IOException(Engine.T("Проверьте установку.","Check the installation."));
+        if(!Engine.Inspect(plan.Game,plan.Profile).Healthy)throw new SetupFileError(UiText.CheckInstall);
     }
     internal static void ApplyTo(Process game,EventWaitHandle ready,string dir,string profile,string backup){
         var plan=Engine.Inspect(dir,profile);
@@ -53,9 +53,9 @@ static class Handoff {
                 string backup=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"NetModLoader\Backups");
                 ApplyTo(game,ready,dir,profile,backup);
             }
-            MessageBox.Show(Engine.T("Загрузчик обновлён. Можно снова запустить игру.","Loader updated. You can start the game again."),title);
+            MessageBox.Show(UiText.UpdateComplete,title);
         }catch(Exception e){
-            MessageBox.Show(e.Message,title,MessageBoxButton.OK,MessageBoxImage.Warning);
+            MessageBox.Show(UiText.Describe(e),title,MessageBoxButton.OK,MessageBoxImage.Warning);
         }
     }
 }

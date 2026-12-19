@@ -1,0 +1,95 @@
+Civ5NetMods Noncommercial License
+Copyright (c) 2026 spirit-of-wars (Civ5NetMods)
+
+Net Mod Loader
+https://github.com/Civ5NetMods/Net-Mod-Loader
+
+РУССКИЙ
+
+1. Разрешение
+
+Эта лицензия распространяется на принадлежащие автору исходный код,
+сборки и документацию проекта Net Mod Loader. Автор предоставляет
+всем желающим неисключительное безвозмездное право устанавливать,
+запускать, изучать, копировать и изменять эти материалы, создавать на их
+основе другие работы и бесплатно распространять исходники и сборки
+с изменениями или без них. Разрешение действует во всём мире в течение
+срока действия исключительного права при соблюдении условий ниже.
+Используя предоставленные лицензией права, вы принимаете эти условия.
+
+2. Некоммерческое использование
+
+Коммерческое использование проекта, его частей и основанных на них
+работ требует отдельного письменного разрешения правообладателя.
+В частности, без него нельзя продавать копии, брать плату за доступ,
+включать код в коммерческий продукт или услугу либо получать доход
+от рекламы или платных ссылок при распространении мода.
+Можно пользоваться обычными услугами стороннего хостинга, если
+вы сами не зарабатываете на распространении и доступ к моду бесплатный.
+
+3. Авторство и распространение
+
+При публикации копии или производной работы укажите на видном месте
+в описании публикации или на странице загрузки название оригинала,
+автора spirit-of-wars (Civ5NetMods) и ссылку на исходный репозиторий,
+приведённую в начале лицензии. Сохраните уведомления об авторстве.
+Включите эту лицензию в распространяемые исходники. Для готовой сборки
+приложите её текст или дайте прямую ссылку на неё рядом с файлом.
+Если страницы публикации нет, передайте эти сведения вместе с копией.
+
+Нельзя приписывать себе авторство оригинала или создавать впечатление,
+что сторонняя публикация официальная или одобрена автором. Изменённую
+версию явно обозначьте как неофициальную и кратко опишите изменения.
+Вы можете указать себя как автора собственных доработок.
+
+4. Пределы лицензии
+
+Лицензия не даёт прав на чужие материалы, включая Civilization V и Steam.
+Соблюдайте условия площадок, на которых публикуете работу. Лицензия
+не ограничивает права, предоставленные законом или отдельным соглашением.
+В пределах, допускаемых законом, проект предоставляется без гарантий,
+а автор не отвечает за ущерб от его использования.
+
+ENGLISH
+
+1. Permission
+
+This license covers the source code, builds and documentation of
+Net Mod Loader owned by the author. The author grants everyone
+a worldwide, nonexclusive, royalty-free license for the copyright term
+to install, run, study, copy and modify these materials, create derivative
+works and distribute source code and builds free of charge, with or
+without modifications, subject to the conditions below. By exercising
+the rights granted by this license, you accept these conditions.
+
+2. Noncommercial use
+
+Commercial use of the project, any part of it or any derivative work
+requires separate written permission from the rights holder. This includes
+selling copies, charging for access, incorporating the code into a
+commercial product or service, or earning revenue from ads or paid links
+when distributing the mod. You may use ordinary third-party hosting
+services if you earn no revenue from distribution and access is free.
+
+3. Attribution and distribution
+
+When publishing a copy or derivative work, prominently credit the original
+project by name and its author, spirit-of-wars (Civ5NetMods), and link
+to the original repository listed above in the publication description
+or on the download page. Preserve existing authorship notices. Include
+this license in source distributions. For builds, supply the license text
+or a direct link to it alongside the file. If there is no publication
+page, supply this information with the copy.
+
+Do not claim authorship of the original or imply that a third-party
+publication is official or endorsed by the author. Clearly label modified
+versions as unofficial and briefly describe your changes. You may take
+credit for your own contributions.
+
+4. Scope and disclaimer
+
+This license grants no rights to third-party materials, including
+Civilization V and Steam. Follow the terms of each distribution platform.
+This license does not restrict rights granted by law or separate agreement.
+To the extent permitted by law, the project is provided without warranties
+and the author is not liable for damage arising from its use.

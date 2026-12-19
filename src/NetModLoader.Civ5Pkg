@@ -3,8 +3,8 @@
   <GUID>{A1540920-D508-4871-8A75-A6EF0A116128}</GUID>
   <Version>1</Version><Priority>251</Priority>
   <PTags><Tag>Version</Tag></PTags>
-  <Name><Value language="en_US">Net Mod Loader</Value></Name>
-  <Description><Value language="en_US">Local module manager for the main menu.</Value></Description>
+  <Name><Value language="en_US">Net Mod Loader</Value><Value language="ru_RU">Net Mod Loader</Value></Name>
+  <Description><Value language="en_US">Local module manager for the main menu.</Value><Value language="ru_RU">Управление сетевыми модами из главного меню.</Value></Description>
   <UISkin name="Expansion2Primary" set="Expansion2" platform="Common">
     <Skin><Directory>UI</Directory></Skin>
   </UISkin>

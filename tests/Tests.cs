@@ -99,6 +99,25 @@ class Tests {
     }
     static void Test(string[] args){
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        foreach(var property in typeof(UiText).GetProperties()){
+            Engine.Russian=true;
+            var ru=(string)property.GetValue(null,null);
+            Engine.Russian=false;
+            var en=(string)property.GetValue(null,null);
+            Assert(!String.IsNullOrWhiteSpace(ru) && !String.IsNullOrWhiteSpace(en) &&
+                ru.Any(c=>c>='\u0400' && c<='\u04ff') && !en.Any(c=>c>='\u0400' && c<='\u04ff'),
+                "Missing translation: "+property.Name);
+        }
+        foreach(bool ru in new[]{true,false}){
+            Engine.Russian=ru;
+            var error=new IOException("unexpected OS language");
+            Assert(UiText.Describe(error)==UiText.FileAccess,"localized file error");
+            Assert(UiText.Describe(new SetupProblem(UiText.CloseFirst))==UiText.CloseFirst,"specific setup error");
+            var job=new Worker.Job{Op=5,Id="HostGuard",Installed=1};
+            var summary=Worker.Execute(new[]{job},j=>{},j=>{throw error;}).Text();
+            Assert(summary.Contains(UiText.FileAccess) && !summary.Contains(error.Message),"localized worker error");
+        }
+        Console.WriteLine("PASS RU/EN installer strings and queue failures");
         Engine.Russian=false;
         string original=args[0],output=args[1];
         foreach(string path in Engine.Discover()){
@@ -163,6 +182,14 @@ class Tests {
         Assert(File.ReadAllText(info).Contains("<Name>Net Mod Loader</Name>") &&
             File.ReadAllText(info).Contains("Assets/DLC/NetModLoader/Action.lua"),"helper brand and action");
         Assert(File.ReadAllText(fresh.Location(Engine.DLC+"\\"+Engine.Pkg)).Contains("Net Mod Loader"),"DLC name");
+        string bilingual=File.ReadAllText(info);
+        Assert(bilingual.Contains("Управление сетевыми модами") && bilingual.Contains("Local module manager"),"bilingual helper");
+        string previousInfo=System.Text.RegularExpressions.Regex.Replace(bilingual,@" / [^<]+(?=</(?:Teaser|Description)>)","");
+        Put(info,previousInfo);
+        Assert(!inspect().Healthy,"recognize the previous English manifest");
+        Put(info,previousInfo.Replace("Local module manager","Other tool"));
+        Reject(()=>inspect(),"ownership");
+        Put(info,bilingual);
         byte[] single=File.ReadAllBytes(helper),manifest=File.ReadAllBytes(info);
         var secondary=Engine.Inspect(other,docs);
         Assert(secondary.Mode==Mode.Install && secondary.Version==null && secondary.Remaining.Count==2,"folder not shared state");

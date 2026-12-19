@@ -1,6 +1,6 @@
 # Net Mod Loader
 
-[**Скачать / Download Net Mod Loader v0.9.6 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.6/NetModLoaderSetup.exe)
+[**Скачать / Download Net Mod Loader v0.9.7 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.7/NetModLoaderSetup.exe)
 
 Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
 
@@ -12,7 +12,17 @@ A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer
 
 [Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
 
-[Host Guard v1.0.2 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.2/HostGuard.zip)
+[Host Guard v1.0.3 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.3/HostGuard.zip)
+
+## Лицензия / License
+
+[Лицензия Civ5NetMods](LICENSE) разрешает некоммерческое использование, доработку и бесплатное распространение, включая неизменённые копии. При перепубликации укажите автора и ссылку на оригинал. Для изменённой версии добавьте пометку «Неофициальная версия» и кратко опишите изменения. Для коммерческого использования нужно отдельное письменное разрешение правообладателя.
+
+The [Civ5NetMods license](LICENSE) permits noncommercial use, modification and free redistribution, including unchanged copies. Credit the original author and link to the project. Label modified versions as unofficial and summarize your changes. Commercial use requires separate written permission from the rights holder.
+
+**Пример для страницы загрузки / Example credit**
+
+> [Net Mod Loader](https://github.com/Civ5NetMods/Net-Mod-Loader) — spirit-of-wars (Civ5NetMods) · [Лицензия / License](https://github.com/Civ5NetMods/Net-Mod-Loader/blob/main/LICENSE)
 
 ## Сборка для разработчиков
 

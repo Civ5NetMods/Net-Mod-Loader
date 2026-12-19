@@ -93,31 +93,31 @@
     local function fields(s)
         local j=s.job
         if j and j.live and j.installing then
-            if j.op==5 then return tr("Удаление…","Removing…") end
-            return tr("Обновление…","Updating…")
+            if j.op==5 then return uiText.removing end
+            return uiText.updating
         end
-        if removing(s) then return tr("[COLOR_NEGATIVE_TEXT]На удалении[ENDCOLOR]","[COLOR_NEGATIVE_TEXT]Pending removal[ENDCOLOR]") end
+        if removing(s) then return uiText.pendingRemoval end
         if j then
-            if j.installing then return tr("Установка…","Installing…") end
-            local cancel=tr("Отменить","Cancel")
-            if j.ready and j.live then return tr("Ожидает обновления","Waiting to update"),cancel end
+            if j.installing then return uiText.installing end
+            local cancel=uiText.cancelDownload
+            if j.ready and j.live then return uiText.waitingUpdate,cancel end
             if j.ready then
-                return tr("Готов к обновлению","Ready to update"),cancel
-            elseif j.failed then return tr("Повтор при выходе","Retry on exit"),cancel
-            elseif j.progress then return tr("Скачивание ","Downloading ")..j.progress.."%",cancel
-            else return tr("Ожидает скачивания","Waiting to download"),cancel end
+                return uiText.readyUpdate,cancel
+            elseif j.failed then return uiText.retryExit,cancel
+            elseif j.progress then return uiText.downloading..j.progress.."%",cancel
+            else return uiText.waitingDownload,cancel end
         end
-        if s.liveError then return s.liveError,hasUpdate(s) and tr("Обновить","Update") or nil end
-        if s.installError then return tr("Ошибка установки","Install failed"),tr("Повторить","Retry") end
-        if s.state==0 then return tr("Проверяем…","Checking…")
-        elseif s.state==1 then return tr("Актуальная версия","Up to date")
+        if s.liveError then return s.liveError,hasUpdate(s) and uiText.update or nil end
+        if s.installError then return uiText.installFailed,uiText.retry end
+        if s.state==0 then return uiText.checking
+        elseif s.state==1 then return uiText.upToDate
         elseif hasUpdate(s) then
-            if s.spec.offer then return tr("Версия v","Version v")..s.version,tr("Установить","Install") end
-            return tr("Доступна v","Available v")..s.version,tr("Обновить","Update")
-        elseif s.state==6 then return s.spec==loader and tr("Работает","Running") or ""
-        elseif s.state==9 then return tr("Нет выпуска","No release")
-        elseif s.state==7 then return tr("Ошибка проверки","Verification failed")
-        else return tr("Ошибка обновления","Update unavailable") end
+            if s.spec.offer then return uiText.version..s.version,uiText.install end
+            return uiText.available..s.version,uiText.update
+        elseif s.state==6 then return s.spec==loader and uiText.running or ""
+        elseif s.state==9 then return uiText.noRelease
+        elseif s.state==7 then return uiText.verificationFailed
+        else return uiText.updateUnavailable end
     end
     local function withSubscription(s)
         return s.spec.offer and s.spec.workshop and session and session.workshopFilter==2
@@ -132,14 +132,14 @@
         button:SetHide(not action)
         button:SetDisabled(closing() or not action or (not s.job and (not configured or blocked or false)))
         button:SetToolTipString(s.job and msg or
-            withSubscription(s) and tr("Установить и подписаться в Steam","Install and subscribe on Steam") or
-            s.spec.offer and tr("Установить сейчас","Install now") or
-            canLive(s) and tr("Обновить сейчас","Update now") or tr("Применится при выходе из игры","Applies when you exit the game"))
+            withSubscription(s) and uiText.subscribe or
+            s.spec.offer and uiText.installNow or
+            canLive(s) and uiText.updateNow or uiText.onExit)
         remove:SetHide(s.spec.offer==true or s.job~=nil)
         local conflict=s.spec==loader and downloads>0
         remove:SetDisabled(not s.managed or closing() or conflict or applying())
-        remove:SetToolTipString(conflict and tr("Сначала отмените установки и обновления","Cancel pending installs and updates first") or
-            canLive(s) and tr("Удалить сейчас","Remove now") or tr("Добавить в очередь на удаление","Queue for removal"))
+        remove:SetToolTipString(conflict and uiText.cancelFirst or
+            canLive(s) and uiText.removeNow or uiText.queueRemoval)
         restore:SetHide(not gone or s.job.installing==true)
         restore:SetDisabled(closing())
     end
@@ -152,7 +152,7 @@
         local changed=onExit>0 or switchesChanged()
         Controls.C5MLOpen:SetText(caption..(count>0 and " ("..count..")" or ""))
         local checking=q.refresh or (q.active and q.active.check)
-        Controls.C5MLRefreshLabel:SetText(checking and tr("Проверяем…","Checking…") or tr("Обновить список","Refresh list"))
+        Controls.C5MLRefreshLabel:SetText(checking and uiText.checking or uiText.refresh)
         Controls.C5MLRefresh:SetDisabled(not available or not configured or checking or closing() or false)
         local activate=next(candidates())~=nil
         Controls.C5MLActivate:SetHide(not activate)
@@ -166,10 +166,10 @@
         Controls.C5MLUndo:SetDisabled(closing() or false)
         Controls.C5MLClose:SetDisabled(closing() or applying())
         if onExit>0 and activate then
-            Controls.C5MLFooter:SetText(tr("Изменений при выходе: ","Changes on exit: ")..onExit)
+            Controls.C5MLFooter:SetText(uiText.changesOnExit..onExit)
         elseif onExit>0 then
-            Controls.C5MLFooter:SetText(tr("Изменений в очереди: ","Queued changes: ")..onExit..
-                tr(". Применятся при выходе из игры.",". Applied when you exit the game."))
+            Controls.C5MLFooter:SetText(uiText.queued..onExit..
+                uiText.applyOnExit)
         end
         if q.warning then Controls.C5MLFooter:SetText(labels[q.warning] or labels.error) end
         draw(states[loader],Controls.C5MLUpdateStatus,Controls.C5MLUpdate,Controls.C5MLUpdateLabel,
@@ -192,12 +192,12 @@
                 state:SetHide(removing(s) or false)
                 if spec.offer then
                     state:SetColorByName(neutral)
-                    state:SetText(tr("Не установлен","Not installed"))
+                    state:SetText(uiText.notInstalled)
                 elseif not removing(s) then
                     local e=entry(spec)
                     if e.next~=nil and e.next~=e.enabled then
                         state:SetColorByName(e.next and yellow or red)
-                        state:SetText(e.next and tr("Вкл после перезапуска","On after restart") or tr("Выкл после перезапуска","Off after restart"))
+                        state:SetText(e.next and uiText.enabledOnRestart or uiText.disabledOnRestart)
                     else
                         state:SetColorByName(stateColors[e.state] or red)
                     end
@@ -217,19 +217,17 @@
         local title=s.spec.name.."  v"..tostring(s.version or s.spec.version)
         local body=(ru and s.notesRu or s.notes) or ""
         if remove and s.spec~=loader then
-            title=tr("Удалить ","Remove ")..s.spec.name.."?"
-            body=tr("Все файлы мода будут удалены с компьютера. Удалить?",
-                "All mod files will be deleted from your computer. Remove?")
+            title=uiText.removePrefix..s.spec.name.."?"
+            body=uiText.removeBody
         elseif remove then
-            title=tr("Удалить Net Mod Loader?","Remove Net Mod Loader?")
-            body=tr("После выхода из игры загрузчик будет удалён из этой копии игры последним. Остальные сетевые моды останутся на диске, но не будут работать в этой копии до повторной установки загрузчика. Все настройки и пользовательские данные сохранятся.",
-                "After you exit, Net Mod Loader will be removed last from this installation. Other multiplayer mods will stay on disk but will stop working here until you reinstall the loader. All settings and user data will be kept.")
+            title=uiText.removeLoaderTitle
+            body=uiText.removeLoaderBody
         end
         Controls.C5MLNotesTitle:SetText(title)
         Controls.C5MLNotesBody:SetText(body)
         Controls.C5MLInstall:SetHide(not remove)
-        Controls.C5MLInstallLabel:SetText(tr("Удалить","Remove"))
-        Controls.C5MLDismissLabel:SetText(remove and tr("Отмена","Cancel") or tr("Назад","Back"))
+        Controls.C5MLInstallLabel:SetText(uiText.remove)
+        Controls.C5MLDismissLabel:SetText(remove and uiText.cancel or uiText.back)
         Controls.C5MLNotes:SetHide(false)
     end
     local function send(op,target)
@@ -247,7 +245,7 @@
         elseif s.spec.offer then return false end
         local request=op==4 and withSubscription(s) and 14 or op
         if not send(request,s.spec.target) then
-            Controls.C5MLFooter:SetText(tr("Не удалось изменить очередь","Could not edit queue"))
+            Controls.C5MLFooter:SetText(uiText.editFailed)
             return false
         end
         if op==7 then
@@ -331,7 +329,7 @@
         if closing() or applying() then return end
         local jobs=pending()
         if jobs>0 and not send(8,0) then
-            Controls.C5MLFooter:SetText(tr("Не удалось передать очередь. Закройте другие копии игры и повторите.","Could not submit changes. Close other copies and retry."))
+            Controls.C5MLFooter:SetText(uiText.submitFailed)
             if not stock then return end
             print("C5ML queue handoff failed")
         end
@@ -340,7 +338,7 @@
             q.exiting=false
             if jobs>0 then send(9,0) end
             renderUpdates()
-            Controls.C5MLFooter:SetText(tr("Закройте игру через главное меню","Exit via the main menu"))
+            Controls.C5MLFooter:SetText(uiText.exitHint)
             return
         end
         renderUpdates()
@@ -424,9 +422,9 @@
         if change(s,s.job and 7 or 4) then render();advance() end
     end
     Controls.C5MLLoaderName:SetText(loader.name.."  v"..loader.version)
-    Controls.C5MLCurrent:SetText(tr("Статус","Status"))
-    Controls.C5MLAfter:SetText(tr("Управление","Actions"))
-    Controls.C5MLActivateLabel:SetText(tr("Активировать моды","Activate mods"))
+    Controls.C5MLCurrent:SetText(uiText.status)
+    Controls.C5MLAfter:SetText(uiText.actions)
+    Controls.C5MLActivateLabel:SetText(uiText.activate)
     click(Controls.C5MLActivate,function()
         if not visible or closing() or details or q.active or q.refresh then return end
         if not discover() then render();return end
@@ -439,10 +437,10 @@
         end
         render()
     end)
-    Controls.C5MLApplyLabel:SetText(tr("Применить правки и выйти из игры","Apply changes and exit the game"))
-    Controls.C5MLUndoLabel:SetText(tr("Отменить всё","Undo all"))
-    Controls.C5MLRemoveLoaderLabel:SetText(tr("Удалить","Remove"))
-    Controls.C5MLRestoreLoaderLabel:SetText(tr("Восстановить","Restore"))
+    Controls.C5MLApplyLabel:SetText(uiText.apply)
+    Controls.C5MLUndoLabel:SetText(uiText.undo)
+    Controls.C5MLRemoveLoaderLabel:SetText(uiText.remove)
+    Controls.C5MLRestoreLoaderLabel:SetText(uiText.restore)
     click(Controls.C5MLApply,function()
         local _,_,onExit=pending()
         if not details and (onExit>0 or switchesChanged()) then finish(false) end
@@ -458,7 +456,7 @@
             if e.next~=nil and e.next~=e.enabled and not setSwitch(spec,e.enabled) then ok=false end
         end
         render()
-        if not ok then Controls.C5MLFooter:SetText(tr("Часть изменений не удалось отменить","Some changes could not be undone")) end
+        if not ok then Controls.C5MLFooter:SetText(uiText.undoFailed) end
     end)
     click(Controls.C5MLRemoveLoader,function()
         local _,downloads=pending()
@@ -485,9 +483,9 @@
     click(Controls.C5MLUpdate,function() action(states[loader]) end)
     for i=1,rows do
         local row=i
-        Controls["C5MLRemoveLabel"..row]:SetText(tr("Удалить","Remove"))
-        Controls["C5MLRestoreLabel"..row]:SetText(tr("Восстановить","Restore"))
-        Controls["C5MLModNotesLabel"..row]:SetText(tr("О моде","About"))
+        Controls["C5MLRemoveLabel"..row]:SetText(uiText.remove)
+        Controls["C5MLRestoreLabel"..row]:SetText(uiText.restore)
+        Controls["C5MLModNotesLabel"..row]:SetText(uiText.about)
         click(Controls["C5MLModNotes"..row],function()
             local s=at(row)
             if s and s.spec.offer and hasUpdate(s) then dialog(s) end

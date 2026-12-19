@@ -30,7 +30,7 @@ assert(row:find("C5MLLoaderName") and row:find("C5MLUpdateStatus") and not row:f
 assert(not row:find("C5MLToggle") and xml:find("C5MLLoaderRow")<xml:find("C5MLRow1"))
 assert(xml:find('ID="C5MLRefresh"') and xml:find('ID="C5MLOn1"') and xml:find('ID="C5MLOff1"'))
 assert(xml:find('Offset="680,18" Size="96,32" StateOffsetIncrement="0,0" ID="C5MLModNotes1"',1,true))
-local function run(ru,offline,mode)
+local function run(ru,offline,mode,language)
     local closed=0
     local function control()
         return {SetHide=function(c,v)c.hidden=v end,SetText=function(c,v)c.text=v end,
@@ -43,7 +43,7 @@ local function run(ru,offline,mode)
         local c=control();t[id]=c;return c
     end})
     Mouse={eLClick=1}
-    Locale={GetCurrentLanguage=function()return {Type=ru and "ru_RU" or "en_US"} end}
+    Locale={GetCurrentLanguage=function()return {Type=language or (ru and "ru_RU" or "en_US")} end}
     local key,helper,registry=section:match('local key, helper, registry = "([^"]+)", "([^"]+)", "([^"]+)"')
     assert(key and registry)
     local slot={owner=key,registry=registry,order={},items={},status="done"}
@@ -346,6 +346,8 @@ local function run(ru,offline,mode)
         assert(Controls.C5MLModNotes1.hidden and Controls.C5MLModUpdate1.x==604)
     end
 end
+run(false,false,"install","de_DE")
+run(true,false,"current","ru-RU")
 for _,ru in ipairs({true,false}) do
     run(ru,true,"loader")
     for _,mode in ipairs({"offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do

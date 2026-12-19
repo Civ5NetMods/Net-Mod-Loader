@@ -2,6 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Game,[switch]$Test,[switch]$Release)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $project=Split-Path $PSScriptRoot
+& "$project\src\CheckTranslations.ps1" -Source "$project\src" -Additional @("$PSScriptRoot\Updates.lua","$PSScriptRoot\Live.lua")
 $out=if($Release){"$project\out\official\installer"}else{"$project\out\installer"}
 [void][IO.Directory]::CreateDirectory($out)
 $fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
@@ -31,7 +32,7 @@ $catalogResource=@()
 if($Release -and (Test-Path -LiteralPath "$project\versions.json")){
  $catalogResource=@("/resource:$project\versions.json,versions.json")
 }
-& "$fx\csc.exe" @catalogResource /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs Queue.cs WorkshopSubscription.cs ModulePackage.cs VersionCatalog.cs WorkshopUpdate.cs Engine.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
+& "$fx\csc.exe" @catalogResource /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs Queue.cs WorkshopSubscription.cs ModulePackage.cs VersionCatalog.cs WorkshopUpdate.cs Engine.cs UiText.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
 if($LASTEXITCODE){throw 'Update worker compilation failed'}
 & "$project\src\Compile.ps1" -Worker $worker -Release:$Release
 node .\payload.cjs $out $Release.IsPresent
@@ -40,7 +41,7 @@ $fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
 $flags=@('/nologo','/optimize+','/platform:anycpu','/codepage:65001','/warnaserror+',
  '/resource:Setup.xaml,setup','/r:System.Xaml.dll','/r:System.Windows.Forms.dll',
  "/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\WindowsBase.dll",
- "$project\src\ScreenEdits.cs",'Engine.cs','Install.cs','WorkshopUpdate.cs','Setup.cs','Handoff.cs',"$out\Channel.cs","$out\Payload.cs")
+ "$project\src\ScreenEdits.cs",'Engine.cs','UiText.cs','Install.cs','WorkshopUpdate.cs','Setup.cs','Handoff.cs',"$out\Channel.cs","$out\Payload.cs")
 # Render the same emblem as the installer header to a PNG-compressed Windows icon.
 Add-Type -AssemblyName PresentationFramework
 $window=[Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText("$PSScriptRoot\Setup.xaml"))

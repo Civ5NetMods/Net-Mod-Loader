@@ -200,7 +200,7 @@ static partial class Worker {
                     if(ready.WaitOne(250))return;
                     if(setup.HasExited)break;
                 }
-                throw new IOException("Setup did not acknowledge the handoff");
+                throw new SetupFileError(UiText.HandoffFailed);
             }
         }
     }
@@ -233,7 +233,7 @@ static partial class Worker {
     internal static void FinishRemoval(Plan plan,string backups,string backup,Func<bool> wait){
         if(plan.Version!=Engine.Release)throw new InvalidDataException();
         Engine.VerifyBackup(plan,backups,backup);
-        if(!wait())throw new TimeoutException(Engine.T("Игра ещё работает. Удаление отменено.","Game still running. Removal cancelled."));
+        if(!wait())throw new TimeoutException(UiText.RemoveTimeout);
         Engine.Apply(plan,Mode.Remove,backups,null,backup);
     }
     // A check appends up to 128 signed offers after the installed targets.

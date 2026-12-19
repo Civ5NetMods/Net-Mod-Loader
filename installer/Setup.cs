@@ -31,7 +31,6 @@ sealed class Setup {
     Plan plan;
     Button Btn(string id){return (Button)Window.FindName(id);}
     TextBlock Label(string id){return (TextBlock)Window.FindName(id);}
-    static string T(string ru,string en){return Engine.T(ru,en);}
     static Brush Color(string s){return (Brush)new BrushConverter().ConvertFromString(s);}
     void Show(string name,bool visible){
         ((UIElement)Window.FindName(name)).Visibility=visible?Visibility.Visible:Visibility.Collapsed;
@@ -70,17 +69,17 @@ sealed class Setup {
     void Folder(){
         Label("GamePath").ToolTip=Label("GamePath").Text=Game;
         Show("GamePath",!editing);Show("Games",editing);
-        Btn("Browse").Content=editing?T("Обзор…","Browse…"):T("Изменить","Change");
+        Btn("Browse").Content=editing?UiText.Browse:UiText.Change;
     }
     public void Translate(bool ru){
         Engine.Russian=ru;
-        Label("Tagline").Text=T("Версия ","Version ")+Engine.Release+(dev?T("  ·  Тестовая сборка без каталога","  ·  Dev build without catalog"):"");
-        Label("GameTitle").Text=T("ПАПКА CIVILIZATION V","CIVILIZATION V FOLDER");
+        Label("Tagline").Text=UiText.Version+Engine.Release+(dev?UiText.DevSuffix:"");
+        Label("GameTitle").Text=UiText.Folder;
         Btn("Ru").Foreground=Btn("En").Foreground=Color("#E7EFEA");
         Btn(ru?"Ru":"En").Foreground=Color("#E5C17E");
-        Btn("Remove").Content=T("Удалить текущий","Uninstall current");
-        Btn("Cancel").Content=T("Отмена","Cancel");
-        more.Header=T("Подробности","Details");
+        Btn("Remove").Content=UiText.UninstallCurrent;
+        Btn("Cancel").Content=UiText.Cancel;
+        more.Header=UiText.Details;
         Folder();
     }
     void Reset(){
@@ -106,27 +105,25 @@ sealed class Setup {
         plan=p;
         Show("Remove",p.Version!=null);
         if(p.Mode==Mode.Install){
-            Message(T("Игра обнаружена","Game found"),T("Устанавливайте сетевые модификации прямо из главного меню Civilization V.",
-                "Install multiplayer mods directly from the Civilization V main menu."));
-            ActionButton(T("Установить","Install"),()=>Run(Mode.Install));
+            Message(UiText.Found,UiText.InstallHint);
+            ActionButton(UiText.Install,()=>Run(Mode.Install));
         }else if(p.Healthy){
-            Message(T("Net Mod Loader уже установлен","Net Mod Loader is already installed"),
-                T("Версия ","Version ")+p.Version+T(" готова к работе."," is ready to use."));
-            ActionButton(T("Закрыть","Close"),Window.Close);
+            Message(UiText.Installed,
+                UiText.Version+p.Version+UiText.Ready);
+            ActionButton(UiText.Close,Window.Close);
         }else if(p.OtherChannel){
-            Message(dev?T("Установлена официальная сборка","Official build installed"):T("Установлена тестовая сборка","Dev build installed"),
-                T("Версия ","Version ")+p.Version+T(". Этот установщик заменит сборку.",". This installer will replace the build."),"#E8BE76");
-            ActionButton(dev?T("Перейти на тестовую","Switch to dev"):T("Перейти на официальную","Switch to official"),()=>Confirm(p.Mode));
+            Message(dev?UiText.OfficialInstalled:UiText.DevInstalled,
+                UiText.Version+p.Version+UiText.ReplaceHint,"#E8BE76");
+            ActionButton(dev?UiText.SwitchToDev:UiText.SwitchToOfficial,()=>Confirm(p.Mode));
         }else if(p.Mode==Mode.Update){
-            Message(T("Доступно обновление","Update available"),
-                T("Установлена версия ","Installed version ")+p.Version+T(". Новая версия ",". New version ")+Engine.Release+
-                T(".\nМоды и настройки сохранятся.",".\nMods and settings will be kept."));
-            ActionButton(T("Обновить","Update"),()=>Run(Mode.Update));
+            Message(UiText.Available,
+                UiText.InstalledVersion+p.Version+UiText.NewVersion+Engine.Release+
+                UiText.KeepSettings);
+            ActionButton(UiText.Update,()=>Run(Mode.Update));
         }else{
-            Message(T("Требуется восстановление","Repair needed"),
-                T("Некоторые файлы загрузчика отсутствуют или изменены.\nМоды и настройки сохранятся.",
-                "Some loader files are missing or changed.\nMods and settings will be kept."),"#E8BE76");
-            ActionButton(T("Восстановить","Repair"),()=>Run(Mode.Repair));
+            Message(UiText.RepairNeeded,
+                UiText.Damage,"#E8BE76");
+            ActionButton(UiText.Repair,()=>Run(Mode.Repair));
         }
     }
     static bool GameRunning(){
@@ -141,59 +138,56 @@ sealed class Setup {
         int id=serial;
         string path=Game;
         if(path.Length==0){
-            Message(T("Укажите папку игры","Choose a game folder"),T("Нажмите «Обзор…» или вставьте путь к игре.","Browse or paste the path to the game."),"#E8BE76");return;
+            Message(UiText.ChooseFolder,UiText.PathHint,"#E8BE76");return;
         }
         if(GameRunning()){
-            Message(T("Закройте Civilization V","Close Civilization V"),T("Проверка продолжится автоматически.","The check will resume automatically."),"#E8BE76");
+            Message(UiText.CloseGame,UiText.Resume,"#E8BE76");
             wait.Start();return;
         }
-        Message(T("Проверяем файлы…","Checking files…"),"","#E8BE76");
+        Message(UiText.CheckFiles,"","#E8BE76");
         Task.Factory.StartNew(()=>Engine.Inspect(path,profile)).ContinueWith(t=>{
             Exception error=t.Exception==null?null:t.Exception.GetBaseException();
             if(serial!=id)return;
             if(error==null)ShowPlan(t.Result);
             else if(error is NewerLoaderException){
-                Message(T("Установлена более новая версия","A newer version is installed"),error.Message);
-                ActionButton(T("Закрыть","Close"),Window.Close);
+                Message(UiText.NewerInstalled,error.Message);
+                ActionButton(UiText.Close,Window.Close);
             }else Failure(error,true);
         },TaskScheduler.FromCurrentSynchronizationContext());
     }
     void Failure(Exception error,bool scan){
         Screen(true);
-        string hint=error is InvalidOperationException?error.Message.Split('\n')[0]:
-            error is UnauthorizedAccessException?T("Проверьте права доступа к папкам.","Check folder permissions."):
-            T("Проверьте папку игры и повторите попытку.","Check the game folder and try again.");
-        Message(scan?T("Установка недоступна","Setup unavailable"):T("Не удалось завершить операцию","Operation failed"),hint,"#FEAC91");
-        ((TextBox)Window.FindName("Diagnostic")).Text=error.Message;
-        Show("More",error.Message!=hint);
-        ActionButton(T("Повторить","Retry"),Scan);
+        string detail=UiText.Describe(error);
+        string hint=detail==UiText.Unexpected?UiText.CheckFolder:detail.Split('\n')[0];
+        Message(scan?UiText.Unavailable:UiText.Failed,hint,"#FEAC91");
+        if(!(error is SetupProblem))detail+="\n"+UiText.ErrorCode+"0x"+error.HResult.ToString("X8");
+        ((TextBox)Window.FindName("Diagnostic")).Text=detail;
+        Show("More",detail!=hint);
+        ActionButton(UiText.Retry,Scan);
     }
     void Confirm(Mode mode){
         Plan shown=plan;
         Screen(false);
         if(mode==Mode.Remove){
-            Message(T("Удалить Net Mod Loader?","Uninstall Net Mod Loader?"),
-                T("Пункт «Сетевые модификации» исчезнет из главного меню выбранной игры. Моды и их настройки останутся.",
-                  "Multiplayer Mods will disappear from the selected game's main menu. Your mods and settings will be kept."),"#E8BE76");
+            Message(UiText.UninstallTitle,
+                UiText.UninstallHint,"#E8BE76");
         }else{
-            Message(T("Заменить сборку загрузчика?","Replace the installed build?"),
-                dev?T("Тестовая сборка отключит каталог и обновления с GitHub. Официальные моды перестанут работать.",
-                      "The dev build disables the catalog and GitHub updates. Official mods will stop working."):
-                    T("Включится каталог модов. Моды с тестовой подписью перестанут работать.",
-                      "The catalog will be enabled. Mods signed with test keys will stop working."),"#E8BE76");
+            Message(UiText.ReplaceTitle,
+                dev?UiText.DevHint:
+                    UiText.OfficialHint,"#E8BE76");
         }
         Show("Cancel",true);Btn("Cancel").Focus();
-        ActionButton(mode==Mode.Remove?(string)Btn("Remove").Content:T("Заменить","Replace"),delegate{plan=shown;Run(mode);});
+        ActionButton(mode==Mode.Remove?(string)Btn("Remove").Content:UiText.Replace,delegate{plan=shown;Run(mode);});
     }
     void Run(Mode mode){
         if(busy || plan==null)return;
         if(GameRunning()){Scan();return;}
         Plan shown=plan;
         Screen(false,true);bar.Value=0;
-        Message(mode==Mode.Remove?T("Удаляем загрузчик…","Uninstalling…"):
-            mode==Mode.Update?T("Обновляем загрузчик…","Updating…"):
-            mode==Mode.Repair?T("Восстанавливаем загрузчик…","Repairing…"):T("Устанавливаем загрузчик…","Installing…"),
-            T("Не закрывайте установщик.","Keep setup open."),"#E8BE76");
+        Message(mode==Mode.Remove?UiText.Uninstalling:
+            mode==Mode.Update?UiText.Updating:
+            mode==Mode.Repair?UiText.Repairing:UiText.Installing,
+            UiText.StayOpen,"#E8BE76");
 #if ISOLATED_TESTS
         string backup=Path.Combine(profile,"TestBackups");
 #else
@@ -203,24 +197,23 @@ sealed class Setup {
             Engine.Apply(shown,mode,backup,i=>Window.Dispatcher.Invoke(new Action(()=>bar.Value=i)));
             var result=Engine.Inspect(shown.Game,profile);
             if(mode==Mode.Remove?result.Version!=null:!result.Healthy)
-                throw new InvalidOperationException(T("Проверьте состояние установки.","Check the installation."));
+                throw new SetupProblem(UiText.CheckState);
         }).ContinueWith(t=>{
             if(t.IsFaulted){Failure(t.Exception.InnerException,false);return;}
             Screen(false);
-            string title=mode==Mode.Remove?T("Загрузчик удалён","Loader uninstalled"):
-                shown.OtherChannel?T("Сборка заменена","Build replaced"):
-                mode==Mode.Update?T("Загрузчик обновлён","Loader updated"):
-                mode==Mode.Repair?T("Загрузчик восстановлен","Loader repaired"):T("Установка завершена","Installation complete");
-            Message(title,mode==Mode.Remove?T("Ваши моды и настройки сохранены.","Your mods and settings were kept."):
-                T("Запустите Civilization V и выберите «Сетевые модификации» в главном меню.",
-                  "Launch Civilization V and select Multiplayer Mods in the main menu."));
-            ActionButton(T("Завершить","Finish"),Window.Close);
+            string title=mode==Mode.Remove?UiText.Removed:
+                shown.OtherChannel?UiText.Replaced:
+                mode==Mode.Update?UiText.Updated:
+                mode==Mode.Repair?UiText.Repaired:UiText.Complete;
+            Message(title,mode==Mode.Remove?UiText.SettingsKept:
+                UiText.StartGame);
+            ActionButton(UiText.Finish,Window.Close);
         },TaskScheduler.FromCurrentSynchronizationContext());
     }
     [STAThread] public static void Main(string[] args){
         var app=new Application();
         string docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        if(String.IsNullOrEmpty(docs)){MessageBox.Show(T("Папка документов недоступна.","Documents folder unavailable."));return;}
+        if(String.IsNullOrEmpty(docs)){MessageBox.Show(UiText.DocumentsUnavailable);return;}
         string profile=Path.Combine(docs,@"My Games\Sid Meier's Civilization 5");
         if(args.Length!=0){Handoff.Run(args,profile);return;}
         var ui=new Setup(profile,Engine.Discover());

@@ -107,19 +107,17 @@ static partial class Worker {
             Deleted=new List<string>(),Failed=new List<string>(),WorkshopWarnings=new List<string>();
         internal string Text(){
             var lines=new List<string>();
-            if(Added.Count>0)lines.Add(Engine.T("Установлены: ","Installed: ")+String.Join(", ",Added));
-            if(Changed.Count>0)lines.Add(Engine.T("Обновлены: ","Updated: ")+String.Join(", ",Changed));
-            if(Deleted.Count>0)lines.Add(Engine.T("Удалены: ","Removed: ")+String.Join(", ",Deleted));
-            if(WorkshopWarnings.Count>0)lines.Add(Engine.T("Steam не подтвердил изменение подписки: ","Steam did not confirm the subscription change: ")+String.Join(", ",WorkshopWarnings));
-            if(Failed.Count>0)lines.Add(Engine.T("Не выполнено:\n","Failed:\n")+String.Join("\n",Failed));
+            if(Added.Count>0)lines.Add(UiText.InstalledList+String.Join(", ",Added));
+            if(Changed.Count>0)lines.Add(UiText.UpdatedList+String.Join(", ",Changed));
+            if(Deleted.Count>0)lines.Add(UiText.RemovedList+String.Join(", ",Deleted));
+            if(WorkshopWarnings.Count>0)lines.Add(UiText.WorkshopWarning+String.Join(", ",WorkshopWarnings));
+            if(Failed.Count>0)lines.Add(UiText.FailedList+String.Join("\n",Failed));
             return String.Join("\n\n",lines);
         }
     }
     static string Reason(Exception e){
-        if(e is GameRunningException)return Engine.T("Игра снова запущена","Game restarted");
-        if(e is InvalidDataException||e is System.Security.Cryptography.CryptographicException)
-            return Engine.T("Проверка пакета или папки не пройдена","Package or folder verification failed");
-        return e.Message;
+        if(e is GameRunningException)return UiText.Restarted;
+        return UiText.Describe(e);
     }
     internal static Summary Execute(Job[] jobs,Action<Job> prepare,Action<Job> apply){
         var summary=new Summary();
@@ -130,7 +128,7 @@ static partial class Worker {
         }
         foreach(var job in ready.OrderBy(j=>j.Order)){
             if(job.Op==6&&summary.Failed.Count!=0){
-                summary.Failed.Add(job.Name+Engine.T(" оставлен из-за ошибки удаления мода"," kept because a removal failed"));
+                summary.Failed.Add(job.Name+UiText.LoaderKept);
                 continue;
             }
             try{
@@ -145,7 +143,7 @@ static partial class Worker {
         using(var setup=Process.Start(new ProcessStartInfo(path,"--queued-update "+Process.GetCurrentProcess().Id){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=plan.Game})){
             setup.WaitForExit();
-            if(setup.ExitCode!=0)throw new IOException(Engine.T("Не удалось обновить загрузчик","Loader update failed"));
+            if(setup.ExitCode!=0)throw new SetupFileError(UiText.UpdateFailed);
         }
     }
     internal static Summary ApplyQueue(Job[] jobs,Plan plan,string backup,string backups,string pin,
@@ -160,7 +158,7 @@ static partial class Worker {
         var warnings=new List<string>();
         var result=Execute(jobs,job=>{
             string label=(++n)+" / "+jobs.Length+"   "+job.Name;
-            progress(Engine.T("Проверка  ","Checking  ")+label,0);
+            progress(UiText.Checking+label,0);
             check();
             ModulePackage package=job.Loader?null:new ModulePackage(job.Id,job.Installed,pin,plan.Profile,Path.Combine(backups,"Modules"));
             packages.Add(job,package);
@@ -176,12 +174,12 @@ static partial class Worker {
                 throw new InvalidDataException();
             var u=new Update(feed,job.Loader?Engine.Release:job.Installed.ToString(),job.Loader?null:job.Id);
             // Ready packages are reused. Incomplete downloads have no cache file.
-            int state=u.Run(3,job.Version,p=>progress(Engine.T("Скачивание  ","Downloading  ")+label+"   "+p+"%",p),
+            int state=u.Run(3,job.Version,p=>progress(UiText.Downloading+label+"   "+p+"%",p),
                 x=>{},null,package,null,entries);
             if(state!=3)throw new InvalidDataException();
             updates.Add(job,u);
         },job=>{
-            progress(Engine.T("Применение  ","Applying  ")+(++done)+" / "+jobs.Length+"   "+job.Name,0);
+            progress(UiText.Applying+(++done)+" / "+jobs.Length+"   "+job.Name,0);
             check();
             ModulePackage package=packages[job];
             Action<Dictionary<string,byte[]>> write=files=>{
@@ -189,7 +187,7 @@ static partial class Worker {
                     bool locked=false;
                     try{
                         try{locked=gate.WaitOne(0);}catch(AbandonedMutexException){locked=true;}
-                        if(!locked)throw new IOException(Engine.T("Установщик занят","Setup busy"));
+                        if(!locked)throw new SetupFileError(UiText.Busy);
                         check();
                         if(files!=null)package.Prepare(files);
                         package.Apply(files,null);
@@ -234,14 +232,14 @@ static partial class Worker {
             var label=new Label{Left=20,Top=16,Width=450,Height=25,AutoEllipsis=true};
             var bar=new ProgressBar{Left=20,Top=48,Width=442,Height=18};
             var hint=new Label{Left=20,Top=82,Width=450,Height=36,
-                Text=Engine.T("Дождитесь завершения перед запуском игры.","Wait for completion before starting the game.")};
+                Text=UiText.Wait};
             form.Controls.AddRange(new Control[]{label,bar,hint});
             bool finished=false;
             form.FormClosing+=(s,e)=>{if(!finished&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
             Action<string,int> progress=(s,p)=>form.BeginInvoke(new Action(()=>{label.Text=s;bar.Value=p;}));
             form.Shown+=async (sender,args)=>{
                 try{
-                    label.Text=Engine.T("Подготовка изменений…","Preparing changes…");
+                    label.Text=UiText.Preparing;
                     var result=await Task.Run(()=>{
                         if(backup!=null)WaitForDownload(downloader,plan);
                         return ApplyQueue(jobs,plan,backup,LoaderBackups,Channel.Modules,LocalFeed,progress,()=>CheckGames(-1),

@@ -18,13 +18,11 @@ static partial class Engine {
     static readonly UTF8Encoding Utf=new UTF8Encoding(false,true);
     static readonly StringComparer CI=StringComparer.OrdinalIgnoreCase;
     public static bool Russian=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ru";
-    public static string T(string ru,string en){return Russian?ru:en;}
-    static void Check(bool ok,string ru,string en){if(!ok)throw new InvalidOperationException(T(ru,en));}
+    static void Check(bool ok,string message){if(!ok)throw new SetupProblem(message);}
     static string Hash(byte[] bytes,HashAlgorithm h){using(h)return BitConverter.ToString(h.ComputeHash(bytes)).Replace("-","");}
     public static string Sha(byte[] b){return Hash(b,SHA256.Create());}
     static string Text(string name){return Utf.GetString(Data[name]);}
-    static void Compatible(bool ok){Check(ok,"Интерфейс этой версии игры отличается от поддерживаемого. Проверьте файлы игры и версию загрузчика.",
-        "Unsupported game UI. Check game files and loader version.");}
+    static void Compatible(bool ok){Check(ok,UiText.Incompatible);}
     static string Edit(string s,string head,int length,string digest,int offset,int remove,string add){
         int found=-1;
         using(var sha=SHA256.Create()){
@@ -57,7 +55,7 @@ static partial class Engine {
             if(n>0 && n<b.Capacity)game=b.ToString();
         }
         Check(!game.Any(c=>c>127 || c<32) && !game.Contains("]==]"),
-            "Для этой папки нужен короткий путь Windows или путь латиницей.","This folder needs a Windows short path or an ASCII path.");
+            UiText.ShortPath);
         return Path.Combine(game,DLC,Lib);
     }
     public static string Source(string game,string name){
@@ -151,7 +149,7 @@ static partial class Engine {
     }
     static void Validate(string game){
         Check(LooksLikeGame(game) && File.Exists(Path.Combine(game,@"Assets\DLC\Expansion2\CvGameCore_Expansion2.dll")),
-            "Выберите папку Civilization V с дополнением Brave New World.","Select a Civilization V folder with Brave New World.");
+            UiText.WrongGame);
         bool old=Directory.Exists(Path.Combine(game,@"Assets\DLC\HostGuard"));
         foreach(string name in new[]{"StagingRoom.xml","StagingRoom.lua"})
             old|=Regex.IsMatch(File.ReadAllText(Source(game,name)),@"Host\s*Guard|HGBan|HGOverlay",RegexOptions.IgnoreCase);
@@ -165,7 +163,6 @@ static partial class Engine {
                     "BE26861CCD71AAD94F9710F46F2D681DC53B76F9A78D32B050650CBD8AA94DB3"}
                     .Contains(BitConverter.ToString(h.ComputeHash(f)).Replace("-",""));
         }
-        Check(!old,"Найдены старые правки Host Guard. Выберите чистую копию или сначала восстановите оригинальные файлы игры.",
-            "Legacy Host Guard changes detected. Select a clean copy or restore the original game files first.");
+        Check(!old,UiText.Legacy);
     }
 }

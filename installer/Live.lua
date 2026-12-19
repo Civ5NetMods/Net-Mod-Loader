@@ -52,7 +52,7 @@
             -- revision through its verified controller, never a stale callback.
             local e=entry(spec)
             if a.running and e.state=="off" and e.reopen then openManaged(e) end
-            s.liveError=remove and tr("Ошибка удаления","Removal failed") or tr("Ошибка обновления","Update failed")
+            s.liveError=remove and uiText.removalFailed or uiText.updateFailed
             log("live change failed "..id)
         else
             for i,old in ipairs(installed) do
