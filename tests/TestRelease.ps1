@@ -82,17 +82,21 @@ function Open-ReleaseSigner($Role){
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,"$Id/$($file.Name)")
    }
   }finally{$zip.Dispose()}
+  $aboutFile=Join-Path $parent "About.json"
+  [IO.File]::WriteAllText($aboutFile,(@{en="About $Id";ru="RU $Id"}|ConvertTo-Json))
   $options=@{}
   if($Publication){$options.WorkshopId=$Publication}
-  & "$test\installer\StageModule.ps1" @options -Release -Id $Id -Archive $archive -ReleaseVersion "1.0.$($Version-1)" -Notes Test -NotesRu Test
+  & "$test\installer\StageModule.ps1" @options -Release -Id $Id -Archive $archive -ReleaseVersion "1.0.$($Version-1)" -AboutFile $aboutFile
  }
  $first=New-TestModule HostGuard 1 'return 1'
  $all=Read-TestCatalog
  if($all.Count -ne 2 -or $all['HostGuard'].version -ne '1' -or $all['HostGuard'].releaseVersion -ne '1.0.0' -or (Split-Path $first -Leaf) -ne 'v1.0.0'){throw 'Missing automatic module entry'}
+ if($all['HostGuard'].notes -cne 'About HostGuard' -or $all['HostGuard'].notesRu -cne 'RU HostGuard'){throw 'Missing localized mod descriptions'}
  $other=New-TestModule OtherMod 1 'return true' '8589934634'
  $second=New-TestModule HostGuard 2 'return 2'
  $null=& "$test\installer\StageCatalog.ps1" -Loader $folder -SigningKey $ec.Key
  $all=Read-TestCatalog
+ if($all['HostGuard'].notes -cne 'About HostGuard' -or $all['OtherMod'].notesRu -cne 'RU OtherMod'){throw 'Mod descriptions changed across releases'}
  if($all.Count -ne 3 -or $all['HostGuard'].version -ne '2' -or $all['OtherMod'].version -ne '1' -or $all['NetModLoader'].version -ne $cfg.version){throw 'Lost catalog entry'}
  if($all['OtherMod'].workshopId -cne '8589934634'){throw 'Lost Workshop ID'}
  & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$test\tests\WorkshopIndex.ps1" -Game $Game -Native "$test\out\official\installer\native" -Catalog $repoFile -Repo $cfg.repository

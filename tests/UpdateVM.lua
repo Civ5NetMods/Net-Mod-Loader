@@ -110,7 +110,7 @@ local function run(ru,offline,mode)
                     rows[i]={state=state,version=mode=="current" and "1.0.0" or "2",notes="changes",notesRu="изменения"}
                 end
                 if mode=="install" or (mode=="offers" and p==1) then
-                    rows[129]={id="SecondMod",workshop=1,state=2,version="1.0.0",notes="changes",notesRu="изменения"}
+                    rows[129]={id="SecondMod",workshop=1,state=2,version="1.0.0",notes="Manages the lobby",notesRu="Управляет лобби"}
                     if mode=="offers" then
                         rows[129].id="OtherMod"
                         for j=130,133 do rows[j]={id="Other"..j,state=3,version="1.0.0"} end
@@ -199,7 +199,7 @@ local function run(ru,offline,mode)
             assert(Controls.C5MLModUpdate2.x==782 and not Controls.C5MLModNotes2.hidden)
             assert(Controls.C5MLModNotesLabel2.text==(ru and "О моде" or "About"))
             press("ModNotes2");assert(Controls.C5MLInstall.hidden)
-            assert(Controls.C5MLNotesBody.text==(ru and "изменения" or "changes"))
+            assert(Controls.C5MLNotesBody.text==(ru and "Управляет лобби" or "Manages the lobby"))
             press("Dismiss")
             assert(Controls.C5MLModUpdate2.tip==(ru and "Установить и подписаться в Steam" or "Install and subscribe on Steam"))
             press("ModUpdate2")

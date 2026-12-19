@@ -2,16 +2,16 @@
 param(
  [Parameter(Mandatory)][string]$Archive,
  [Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9_]{0,30}$')][string]$Id,
- [Parameter(Mandatory)][string]$Notes,
- [Parameter(Mandatory)][string]$NotesRu,
+ [Parameter(Mandatory)][string]$AboutFile,
  [ValidatePattern('\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z')][string]$ReleaseVersion,
  [ValidatePattern('\A[1-9][0-9]{0,18}\z')][string]$WorkshopId,
  [switch]$Release
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\..\src\Sign.ps1"
-foreach($text in $Notes,$NotesRu){
- if([string]::IsNullOrWhiteSpace($text) -or $text.Length -gt 600 -or $text -match '[\p{Cc}\[\]]'){throw 'Invalid release notes'}
+$about=Get-Content -LiteralPath $AboutFile -Encoding UTF8 -Raw | ConvertFrom-Json
+foreach($text in $about.en,$about.ru){
+ if($text -isnot [string] -or [string]::IsNullOrWhiteSpace($text) -or $text.Length -gt 600 -or $text -match '[\p{Cc}\[\]]'){throw 'Expected short mod descriptions in en and ru'}
 }
 $file=Get-Item -LiteralPath $Archive
 if($file.Length -lt 1 -or $file.Length -gt 16MB){throw 'Expected a ZIP up to 16 MiB'}
@@ -25,7 +25,8 @@ try{
  $version=[ModulePackage]::ValidateArchive($Id,$zip,$pin)
  $sha=[Security.Cryptography.SHA256]::Create()
  try{$hash=[BitConverter]::ToString($sha.ComputeHash($zip)).Replace('-','')}finally{$sha.Dispose()}
- $meta=[ordered]@{product=$Id;version=[string]$version;size=$zip.Length;sha256=$hash;notes=$Notes;notesRu=$NotesRu}
+ # Existing clients read the About text from the signed notes fields.
+ $meta=[ordered]@{product=$Id;version=[string]$version;size=$zip.Length;sha256=$hash;notes=$about.en;notesRu=$about.ru}
  if($ReleaseVersion){$meta.releaseVersion=$ReleaseVersion}
  if($WorkshopId){$meta.workshopId=$WorkshopId}
  $bytes=[Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Compress))
