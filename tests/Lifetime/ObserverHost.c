@@ -1,7 +1,7 @@
 #include "ObserverFixture.h"
 #define API __declspec(dllimport)
 #include "LiveGuard.h"
-#include "ModuleRuntime.h"
+#include "LegacyRuntime.h"
 #include "AdmissionSlot.h"
 API Handle __stdcall GetModuleHandleW(const W *);
 API Handle __stdcall LoadLibraryW(const W *);
@@ -20,7 +20,7 @@ static int dispose(void){
     return GetModuleHandleW(TEST_WIDE)==0;
 }
 static int stopObserver(VM *L){
-    int state=c5mlCloseVM(&observer,(U)lua_tointeger(L,UP1),0);
+    int state=legacyClose(&observer,(U)lua_tointeger(L,UP1),0);
     if(state==C5ML_CLOSED_VM){
         if(dispose())c5mlReleased(&observer);
         else state=-2;

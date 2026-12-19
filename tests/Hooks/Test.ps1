@@ -1,0 +1,45 @@
+# Production slot implementation on read-only data in a standalone x86 test EXE.
+param([string]$LLVM=$env:CIV5_LLVM)
+$ErrorActionPreference='Stop'
+$root=Split-Path (Split-Path $PSScriptRoot)
+$work="$root\out\hook-tests"
+[void][IO.Directory]::CreateDirectory($work)
+Push-Location -LiteralPath $work
+try{
+@"
+LIBRARY kernel32.dll
+EXPORTS
+LoadLibraryA@4
+FreeLibrary@4
+GetProcAddress@8
+GetModuleHandleA@4
+ExitProcess@4
+CreateEventA@16
+SetEvent@4
+WaitForSingleObject@8
+CreateThread@24
+CloseHandle@4
+GetModuleHandleW@4
+GetModuleHandleExW@12
+VirtualQuery@12
+VirtualProtect@16
+"@ | Set-Content win.def -Encoding ASCII
+& "$LLVM\llvm-dlltool.exe" -m i386 -k -d win.def -l win.lib
+if($LASTEXITCODE){throw 'Import library'}
+$flags=@('--target=i686-pc-windows-msvc','-std=c11','-O2','-ffreestanding','-Wall','-Wextra','-Werror','-I',"$root\src")
+$opts=@('-flavor','link','/machine:x86','/nodefaultlib','/dynamicbase','/nxcompat')
+foreach($id in 'A','B'){
+    $define=if($id -eq 'A'){'-DFIRST'}else{'-DSECOND'}
+    & "$LLVM\clang.exe" @flags $define -c "$PSScriptRoot\Client.c" -o "$id.o"
+    if($LASTEXITCODE){throw "Compile $id"}
+    & "$LLVM\ld.lld.exe" @opts /dll /noentry "/out:$id.dll" "$id.o"
+    if($LASTEXITCODE){throw "Link $id"}
+}
+& "$LLVM\clang.exe" @flags -c "$PSScriptRoot\Host.c" -o Host.o
+if($LASTEXITCODE){throw 'Compile host'}
+& "$LLVM\ld.lld.exe" @opts /subsystem:console /entry:start /out:Test.exe Host.o win.lib
+if($LASTEXITCODE){throw 'Link host'}
+& .\Test.exe
+if($LASTEXITCODE){throw "Host.c check failed at line $LASTEXITCODE"}
+'PASS two DLLs, 100 cycles, 1M updates, thread drain, cached pointers, page protection and conflict rollback'
+}finally{Pop-Location}

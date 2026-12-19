@@ -3,7 +3,7 @@
 #include "Fixture.h"
 #define API __declspec(dllimport)
 #include "LiveGuard.h"
-#include "ModuleRuntime.h"
+#include "LegacyRuntime.h"
 int _fltused=0;
 API Handle __stdcall GetModuleHandleW(const W *);
 API Handle __stdcall LoadLibraryW(const W *);
@@ -41,7 +41,7 @@ static int dispose(void){
     return GetModuleHandleW(TEST_WIDE)==0;
 }
 static int stopInstance(U generation){
-    int code=c5mlCloseVM(&runtime,generation,1);
+    int code=legacyClose(&runtime,generation,1);
     if(code!=C5ML_CLOSED_VM)return code;
     if(!dispose())return -2;
     c5mlReleased(&runtime);
@@ -54,7 +54,7 @@ static int stop(VM *L){
 static int parentGone(VM *L){
     U id=*(U *)lua_touserdata(L,1);
     if(id && id==runtime.current){
-        if(runtime.joinTopic)c5mlEndSubscription(&runtime.join);
+        if(legacyTopic)c5mlEndSubscription(&legacyJoin);
         if(stopInstance(id)!=1)orphan=id;
     }
     return 0;

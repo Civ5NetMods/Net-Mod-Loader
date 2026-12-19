@@ -15,7 +15,7 @@ try{
  $flags=@('--target=i686-pc-windows-msvc','-std=c11','-O2','-ffreestanding','-Wall','-Wextra','-Werror')
  & "$LLVM\clang.exe" @flags -DCML_TEST -DCML_UPDATES -DCML_MANAGED -I $native -c "$root\src\Catalog.c" -o Reload.o
  if($LASTEXITCODE){throw 'Compile reload fixture'}
- & "$LLVM\ld.lld.exe" -flavor link /dll /machine:x86 /nodefaultlib /dynamicbase /nxcompat /entry:DllMain@12 /out:Reload.dll Reload.o Resident.o Gate.o Win.lib Lua.lib Hash.lib Shell.lib
+ & "$LLVM\ld.lld.exe" -flavor link /dll /machine:x86 /nodefaultlib /dynamicbase /nxcompat /noentry /out:Reload.dll Reload.o Win.lib Lua.lib Hash.lib Shell.lib
  if($LASTEXITCODE){throw 'Link reload fixture'}
  $module=[IO.File]::ReadAllText("$root\tests\TestAddon\TestAddon.c")
  $module=$module.Replace('lua_pushinteger(L, 1);','lua_pushinteger(L, REVISION);')

@@ -5,7 +5,7 @@
 #include "ModuleLifetime.h"
 #define API __declspec(dllimport)
 #include "LiveGuard.h"
-#include "ModuleRuntime.h"
+#include "LegacyRuntime.h"
 int _fltused=0;
 API Handle __stdcall GetModuleHandleW(const W *);
 API Handle __stdcall LoadLibraryW(const W *);
@@ -38,7 +38,7 @@ static int dispose(void){
 }
 // -2 indicates another Windows owner. Poll on later frames.
 static int stopInstance(U generation){
-    int status=c5mlCloseVM(&runtime,generation,REQUIRE_IDLE);
+    int status=legacyClose(&runtime,generation,REQUIRE_IDLE);
     if(status!=C5ML_CLOSED_VM)return status;
     if(!dispose())return -2;
     c5mlReleased(&runtime);
@@ -57,7 +57,7 @@ static U orphan;
 static int parentGone(VM *L){
     U id=*(U *)lua_touserdata(L,1);
     if(!id || id!=runtime.current)return 0;
-    if(runtime.joinTopic)c5mlEndSubscription(&runtime.join);
+    if(legacyTopic)c5mlEndSubscription(&legacyJoin);
     if(stopInstance(id)!=1)orphan=id;
     return 0;
 }

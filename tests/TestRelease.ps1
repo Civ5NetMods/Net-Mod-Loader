@@ -3,12 +3,6 @@ $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
 $test=Join-Path $project ('out\release-tests\'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory("$test\out")
-if(!$env:CIV5_HOST_GUARD){
- foreach($name in 'civ5-host-guard','Host-Guard','HostGuard'){
-  $candidate=Join-Path (Split-Path $project) $name
-  if(Test-Path -LiteralPath "$candidate\src\native\Resident.c"){$env:CIV5_HOST_GUARD=$candidate;break}
- }
-}
 Copy-Item -LiteralPath "$project\installer","$project\tests","$project\src" -Destination $test -Recurse
 $ec=[Security.Cryptography.ECDsaCng]::new(256)
 try{

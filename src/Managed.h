@@ -1,30 +1,27 @@
 // Owned by the loader. No path, export name or digest is accepted from Lua.
 // A slot is stable even when the catalog reuses a target for a new revision.
 #include "ModuleRuntime.h"
+#include "HookPlatform.h"
+static int c5mlMatchesExe(const B digest[32]){
+    W path[LIMIT];
+    U n=GetModuleFileNameW(0,path,LIMIT);
+    if(!n || n>=LIMIT || !digest)return 0;
+    Handle f=file(path);
+    if(f==BAD)return 0;
+    Crypto c={0,0};
+    int ok=BCryptOpenAlgorithmProvider(&c.hash,shaName,0,0)>=0 && verifyOpen(&c,f,digest);
+    if(c.hash)BCryptCloseAlgorithmProvider(c.hash,0);
+    CloseHandle(f);
+    return ok;
+}
 int _fltused=0;
 API Handle __stdcall LoadLibraryW(const W *);
 SYS FreeLibrary(Handle);
 API void *lua_newuserdata(VM *,U);
 API int lua_setmetatable(VM *,int);
-extern int luaopen_Civ5HostGuard(VM *);
-extern U HG_StartupState(void);
-static U roomSerial,serving;
-static int admissionStart(void){
-    if(HG_StartupState()!=C5ML_NETWORK_READY)return 0;
-    __atomic_store_n(&serving,1,__ATOMIC_RELEASE);
-    return 1;
-}
-static void admissionIdle(void){__atomic_store_n(&serving,0,__ATOMIC_RELEASE);}
-static U admissionStatus(U *seen,U *resolved,U *denied){
-    (void)seen;(void)resolved;(void)denied;
-    return __atomic_load_n(&serving,__ATOMIC_ACQUIRE)?HG_StartupState():5;
-}
-static U nextRoom(void){return c5mlNextRoom(&roomSerial);}
-static const C5MLAdmissionService service={sizeof service,C5ML_ADMISSION_ABI,admissionStatus,nextRoom};
-C5MLAdmissionBus admissionBus={.topic={.activate=admissionStart,.idle=admissionIdle},.service=&service};
-
 typedef struct {
     C5MLRuntime runtime; // first member, shared with the stop closure
+    C5MLBindings hooks;
     Handle image;
     U ticket,version,flags,expected,orphan;
     W path[LIMIT];
@@ -42,6 +39,7 @@ static int releaseImage(Instance *s){
 static int closeInstance(Instance *s,U generation){
     int code=c5mlCloseVM(&s->runtime,generation,1);
     if(code!=C5ML_CLOSED_VM)return code;
+    if(!c5mlDetach(&s->hooks))return C5ML_DRAINING;
     if(!releaseImage(s))return -2;
     c5mlReleased(&s->runtime);
     return 1;
@@ -55,7 +53,7 @@ static int ownerGone(VM *L){
     Owner *o=lua_touserdata(L,1);
     Instance *s=o->instance;
     if(o->generation && o->generation==s->runtime.current){
-        if(s->runtime.joinTopic)c5mlEndSubscription(&s->runtime.join);
+        if(s->hooks.ownerGone && !s->runtime.closing)s->hooks.ownerGone();
         if(closeInstance(s,o->generation)!=1)s->orphan=o->generation;
     }
     return 0;
@@ -89,23 +87,19 @@ static int openInstance(VM *L){
     if(!s->image)return failOpen(L,valid?"dll":"integrity");
     if(GetModuleHandleW(s->path)!=s->image){releaseImage(s);return failOpen(L,"integrity");}
     Function init=(Function)GetProcAddress(s->image,s->symbol);
-    C5MLBindAdmissionFn bind=(C5MLBindAdmissionFn)GetProcAddress(s->image,"C5MLBindAdmission");
     if(!init){releaseImage(s);return failOpen(L,"api");}
-    int provider=0;
+    C5MLBindHooksFn bind=(C5MLBindHooksFn)GetProcAddress(s->image,"C5MLBindHooks");
     if(bind){
-        lua_pushcclosure(L,luaopen_Civ5HostGuard,0);
-        if(lua_pcall(L,0,1,0) || lua_type(L,-1)!=TABLE || HG_StartupState()!=C5ML_NETWORK_READY){
-            releaseImage(s);return failOpen(L,"network");
+        const C5MLHookService service={sizeof service,C5ML_HOOK_ABI,GetModuleHandleW(0),c5mlMatchesExe};
+        if(!c5mlAttach(&s->hooks,&s->runtime.lifetime,bind(&service))){
+            releaseImage(s);return failOpen(L,"api");
         }
-        provider=lua_gettop(L);
-        lua_getfield(L,provider,"HostGuardNetwork");
-        if(lua_type(L,-1)!=FUNCTION){releaseImage(s);return failOpen(L,"network");}
     }
-    int n=c5mlOpenVM(&s->runtime,L,init,stopInstance,&admissionBus,bind);
-    if(!n){releaseImage(s);return failOpen(L,bind?"network":"api");}
-    if(provider){
-        lua_pushvalue(L,provider+1);
-        lua_setfield(L,-3,"HostGuardNetwork");
+    int n=c5mlInitVM(&s->runtime,L,init,stopInstance);
+    if(!n){
+        c5mlDetach(&s->hooks);
+        releaseImage(s);
+        return failOpen(L,"api");
     }
     ownInstance(L,s);
     return n;

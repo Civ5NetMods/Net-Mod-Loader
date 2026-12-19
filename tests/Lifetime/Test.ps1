@@ -1,7 +1,7 @@
 # Windows PowerShell x86. Use the existing local development packages.
 param([Parameter(Mandatory=$true)][string]$Game,
       [Parameter(Mandatory=$true)][string]$Guard,
-      [string]$LLVM=$env:CIV5_LLVM,[switch]$Managed)
+      [string]$LLVM=$env:CIV5_LLVM,[switch]$Managed=$true)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot)
 . "$root\tests\LuaVM.ps1" -Game $Game
@@ -47,7 +47,7 @@ try{
             ) | Set-Content ObserverFixture.h -Encoding ASCII
             & "$LLVM\clang.exe" @opts -c "$PSScriptRoot\ObserverHost.c" -o ObserverHost.o
             if($LASTEXITCODE){throw 'Compile observer controller'}
-            & "$LLVM\clang.exe" @opts -I "$Guard\src\native" -c "$Guard\tests\ProviderTest.c" -o ProviderTest.o
+            & "$LLVM\clang.exe" @opts -I $PSScriptRoot -I "$Guard\src\native" -c "$Guard\tests\ProviderTest.c" -o ProviderTest.o
             if($LASTEXITCODE){throw 'Compile provider scenario'}
             $original="$work\Managed.bin"
             Copy-Item -LiteralPath $dll -Destination $original
@@ -76,7 +76,7 @@ try{
             # Link-only compatibility check with the existing provider. Never
             # install or invoke this target, all requests use the lab source.
             $libs="$Guard\out\native"
-            & "$LLVM\ld.lld.exe" -flavor link /dll /machine:x86 /nodefaultlib /dynamicbase /nxcompat /Brepro /entry:DllMain@12 /out:Contract.dll Host.o @adapter "$libs\Gate.o" Win.lib Lua.lib Hash.lib "$libs\Win.lib" "$libs\Lua.lib" "$libs\Hash.lib"
+            & "$LLVM\ld.lld.exe" -flavor link /dll /machine:x86 /nodefaultlib /dynamicbase /nxcompat /Brepro /entry:DllMain@12 /out:Contract.dll Host.o @adapter Gate.o Win.lib Lua.lib Hash.lib "$libs\Win.lib" "$libs\Lua.lib" "$libs\Hash.lib"
             if($LASTEXITCODE){throw 'Provider ABI mismatch'}
             $report=& "$LLVM\llvm-readobj.exe" --coff-imports Contract.dll
             if($LASTEXITCODE -or ($report -match 'Civ5HostGuard\.dll')){throw 'Static dependency on Host Guard'}
@@ -131,7 +131,7 @@ foreach($folder in "$root\out",$work){
 }
 $outputs=@('Civ5HostGuard.dll','Civ5TestAddon.dll','Fixture.h','Hash.def','Hash.lib','Host.o',
                  'LabHostGuard.dll','LabHostGuard.lib','LabTestAddon.dll','LabTestAddon.lib','Lua.def','Lua.lib','Win.def','Win.lib')
-if($Managed){$outputs+=@('HostGuard.o','Managed.o','Filter.o','Aliases.o','Resident.o','Civ5HostGuard.lib','Managed.bin','Contract.dll','Contract.lib','Observer.o','Observer.dll','Observer.lib','ObserverFixture.h','ObserverHost.o','ProviderTest.o')}
+if($Managed){$outputs+=@('Gate.o','HostGuard.o','Managed.o','Filter.o','Aliases.o','Resident.o','Civ5HostGuard.lib','Managed.bin','Contract.dll','Contract.lib','Observer.o','Observer.dll','Observer.lib','ObserverFixture.h','ObserverHost.o','ProviderTest.o')}
 foreach($file in $outputs){
     $item=Get-Item -LiteralPath (Join-Path $work $file)
     if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid test output'}

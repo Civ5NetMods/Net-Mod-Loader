@@ -2,7 +2,7 @@
 // Lifetime controller for trusted Lua 5.1 modules. File verification,
 // loading and final OS release belong to the owner. Every slot has a stable
 // address until the parent VM and all native callers are gone.
-#include "AdmissionSlot.h"
+#include "ModuleLifetime.h"
 typedef struct lua_State VM;
 typedef int (__cdecl *Function)(VM *);
 __declspec(dllimport) VM *luaL_newstate(void);
@@ -36,8 +36,6 @@ typedef struct {
     VM *child;
     unsigned current;
     int closing;
-    C5MLSubscription join;
-    C5MLTopic *joinTopic;
 } C5MLRuntime;
 #define C5ML_RUNTIME_INIT {.lifetime=C5ML_LIFETIME_INIT}
 enum { C5ML_STALE=-3, C5ML_BUSY=-1, C5ML_DRAINING=0, C5ML_CLOSED_VM=1 };
@@ -88,11 +86,6 @@ static int c5mlForward(VM *L){
     c5mlLeave(&runtime->lifetime);
     return failed?0:lua_gettop(L)-argc;
 }
-static int c5mlUnbindEvents(C5MLRuntime *r){
-    if(r->joinTopic && !c5mlUnsubscribe(r->joinTopic,&r->join))return 0;
-    r->joinTopic=0;
-    return 1;
-}
 static int c5mlCloseVM(C5MLRuntime *r,unsigned generation,int requireIdle){
     if(!r->current || generation!=r->current)return C5ML_STALE;
     VM *child=r->child;
@@ -107,7 +100,7 @@ static int c5mlCloseVM(C5MLRuntime *r,unsigned generation,int requireIdle){
     }
     if(!c5mlDrain(&r->lifetime,generation))return C5ML_DRAINING;
     if(child){lua_close(child);r->child=0;}
-    return c5mlUnbindEvents(r)?C5ML_CLOSED_VM:C5ML_DRAINING;
+    return C5ML_CLOSED_VM;
 }
 // Call only after the owner confirms the previous image has gone.
 static void c5mlReleased(C5MLRuntime *r){
@@ -142,20 +135,4 @@ static int c5mlInitVM(C5MLRuntime *r,VM *L,Function init,Function stop){
     lua_pushlightuserdata(L,r);
     lua_pushcclosure(L,stop,2);
     return 2;
-}
-
-// The owner supplies optional exports only from an already verified image.
-// Register before initialization, publish only after successful entry, and
-// retire every subscription on failed startup or normal shutdown.
-static int c5mlOpenVM(C5MLRuntime *r,VM *L,Function init,Function stop,
-                      C5MLAdmissionBus *bus,C5MLBindAdmissionFn bind){
-    if(r->current || r->joinTopic || !init || !stop)return 0;
-    if(bind){
-        if(!r->join.lifetime)r->join.lifetime=&r->lifetime;
-        if(!bus || !c5mlAttachAdmission(bus,&r->join,bind))return 0;
-        r->joinTopic=&bus->topic;
-    }
-    int n=c5mlInitVM(r,L,init,stop);
-    if(!n)c5mlUnbindEvents(r);
-    return n;
 }

@@ -47,24 +47,9 @@ try{
     ('static const unsigned char workerHash[]={'+($bytes -join ',')+'};')|Add-Content Key.h -Encoding ASCII
     @('GetCurrentProcessId@0','GetModuleFileNameW@12','CreateFileMappingW@24','MapViewOfFile@20','UnmapViewOfFile@4','CreateProcessW@40','GetExitCodeProcess@8','WaitForSingleObject@8','GetProcessId@4','CreateMutexW@12','ReleaseMutex@4','GetModuleHandleW@4','GetModuleHandleExW@12','GetProcAddress@8','VirtualQuery@12','VirtualProtect@16')|Add-Content Win.def -Encoding ASCII
     @('lua_tointeger','lua_pushcclosure')|Add-Content Lua.def -Encoding ASCII
-    # Reuse the audited admission provider and its public adapter unchanged.
-    $guard=$env:CIV5_HOST_GUARD
-    if(!$guard){
-        $parent=Split-Path (Split-Path $PSScriptRoot)
-        foreach($candidate in 'civ5-host-guard','Host-Guard','HostGuard'){
-            if(Test-Path -LiteralPath "$parent\$candidate\src\native\Resident.c"){$guard=Join-Path $parent $candidate;break}
-        }
-    }
-    $base="$guard\src\native"
-    if(!(Test-Path -LiteralPath "$base\Resident.c")){throw 'Set CIV5_HOST_GUARD to the Host Guard source checkout.'}
-    if((Get-FileHash -LiteralPath "$base\Gate.c").Hash -cne 'EC3C351AFD0A82AA6288A102F32B36C1D1D3462ED1A46BD8ACB4027F5AF34266'){throw 'Verify Gate.c before building'}
-    foreach($part in 'Gate','Resident'){
-        & "$LLVM\clang.exe" --target=i686-pc-windows-msvc -std=c11 -O2 -ffreestanding -Wall -Wextra -Werror -I $PSScriptRoot -I $base -c "$base\$part.c" -o "$part.o"
-        if($LASTEXITCODE){throw "Compile $part"}
-    }
     $api=[IO.File]::ReadAllText("$PSScriptRoot\ModuleRuntime.h")+[IO.File]::ReadAllText("$PSScriptRoot\Managed.h")
     $lua=[regex]::Matches($api,'\b(luaL?_\w+)\(') | ForEach-Object {$_.Groups[1].Value}
-    $symbols=@((Get-Content Lua.def | Select-Object -Skip 2)) + @(Get-Content "$base\Lua.def" | Select-Object -Skip 2) + @($lua)
+    $symbols=@((Get-Content Lua.def | Select-Object -Skip 2)) + @($lua)
     (@('LIBRARY lua51_Win32.dll','EXPORTS')+@($symbols | Sort-Object -Unique))|Set-Content Lua.def -Encoding ASCII
     @('LoadLibraryW@4','FreeLibrary@4')|Add-Content Win.def -Encoding ASCII
  }
@@ -74,7 +59,7 @@ try{
  }
  foreach($name in 'C5MLCatalog','FixtureCatalog'){
    $flags=@();$entry=@("/noentry")
-   if($Worker){if($name -eq 'FixtureCatalog'){continue};$flags=@('-DCML_UPDATES','-DCML_MANAGED');$entry=@('/entry:DllMain@12','Gate.o','Resident.o')}
+   if($Worker){if($name -eq 'FixtureCatalog'){continue};$flags=@('-DCML_UPDATES','-DCML_MANAGED')}
    if($name -eq 'FixtureCatalog'){$flags=@('-DCML_TEST')}
    & "$LLVM\clang.exe" --target=i686-pc-windows-msvc -std=c11 -O2 -ffreestanding -Wall -Wextra -Werror @flags -I $work -c "$PSScriptRoot\Catalog.c" -o "$name.o"
    if($LASTEXITCODE){throw 'compile'}
