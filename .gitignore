@@ -24,3 +24,5 @@
 *.key
 *.pem
 .env*
+
+AGENTS.md
