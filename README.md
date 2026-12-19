@@ -1,50 +1,85 @@
 # Net Mod Loader
 
-[**Скачать / Download Net Mod Loader v0.9.7 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.7/NetModLoaderSetup.exe)
+## Русский
 
-Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
+Net Mod Loader добавляет в главное меню Civilization V раздел **«Сетевые модификации»**. Здесь можно устанавливать и обновлять моды для сетевой игры, выпущенные Civ5NetMods.
 
-Close the game and run `NetModLoaderSetup.exe`. After installation, open **Multiplayer Mods** in the main menu.
+По умолчанию Civilization V не поддерживает моды в сетевой игре. Net Mod Loader позволяет использовать их, не изменяя и не подменяя оригинальные файлы игры. Поэтому Civilization V можно обновлять как обычно.
 
-A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer Mods** menu and leaves the original game executables and GameCore intact. Requires Brave New World. [Host Guard](https://github.com/Civ5NetMods/Host-Guard) is distributed separately.
+Совместимость со сторонними модами не проверялась.
 
-Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Здесь можно устанавливать, обновлять и удалять сетевые моды. Новые моды можно установить и активировать без перезапуска. Моды с поддержкой выгрузки можно обновлять и удалять в главном меню. Для остальных загрузчик сохраняет изменения в очереди до штатного выхода из игры. В сборке для разработки канал обновлений по умолчанию отключён.
+Для работы нужны Windows и дополнение Brave New World. Сетевые моды устанавливаются отдельно.
 
-[Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
+### Установка
 
-[Host Guard v1.0.3 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.3/HostGuard.zip)
+#### Через мастерскую Steam
 
-## Лицензия / License
+**Этот способ подходит для первой установки. Одной подписки недостаточно — установщик нужно запустить вручную.**
 
-[Лицензия Civ5NetMods](LICENSE) разрешает некоммерческое использование, доработку и бесплатное распространение, включая неизменённые копии. При перепубликации укажите автора и ссылку на оригинал. Для изменённой версии добавьте пометку «Неофициальная версия» и кратко опишите изменения. Для коммерческого использования нужно отдельное письменное разрешение правообладателя.
+1. Подпишитесь на [Net Mod Loader в мастерской Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3858250019).
+2. Запустите Civilization V и откройте **«Модификации»** в главном меню.
+3. Дождитесь, пока игра скачает и распакует пакет Net Mod Loader. Закройте игру.
+4. Откройте папку `Net Mod Loader (v 1)` в «Документах». Обычно она находится по пути `C:\Users\<имя пользователя>\Documents\My Games\Sid Meier's Civilization 5\MODS\Net Mod Loader (v 1)`.
+5. Запустите из этой папки `NetModLoaderSetup.exe`. Проверьте путь к игре, нажмите **«Установить»**, затем **«Завершить»**.
+6. Снова запустите игру. В главном меню появится пункт **«Сетевые модификации»**.
 
-The [Civ5NetMods license](LICENSE) permits noncommercial use, modification and free redistribution, including unchanged copies. Credit the original author and link to the project. Label modified versions as unofficial and summarize your changes. Commercial use requires separate written permission from the rights holder.
+После перезапуска загрузчик и установленные сетевые моды Civ5NetMods исчезнут из раздела **«Модификации»**. Это нормально. Управлять ими теперь можно в разделе **«Сетевые модификации»**.
 
-**Пример для страницы загрузки / Example credit**
+#### Через GitHub
 
-> [Net Mod Loader](https://github.com/Civ5NetMods/Net-Mod-Loader) — spirit-of-wars (Civ5NetMods) · [Лицензия / License](https://github.com/Civ5NetMods/Net-Mod-Loader/blob/main/LICENSE)
+1. Закройте Civilization V. Скачайте и запустите [NetModLoaderSetup.exe](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/latest/download/NetModLoaderSetup.exe).
+2. Проверьте путь к игре. Если установлено несколько копий, выберите нужную.
+3. Нажмите **«Установить»**, затем **«Завершить»**.
+4. Запустите игру и откройте **«Сетевые модификации»** в главном меню.
 
-## Сборка для разработчиков
+### Возможности
 
-Используйте Windows PowerShell 5.1, .NET Framework 4.8, Node.js 24 и LLVM с поддержкой x86 под Windows. В каталоге LLVM должны быть `clang.exe`, `llvm-dlltool.exe` и `ld.lld.exe`. Добавьте его в PATH или задайте переменную среды `CIV5_LLVM`. Для сборки сетевого обработчика нужны исходники Host Guard. Поместите оба проекта рядом или укажите корень Host Guard в переменной среды `CIV5_HOST_GUARD`. Для тестов укажите в переменной `$Game` полный путь к вашей копии Civilization V с Brave New World. Игра для тестов не запускается.
+- Установка, включение, отключение и удаление сетевых модов.
+- Просмотр состояния каждого мода и количества доступных обновлений.
+- Обновление модов и самого загрузчика из игры.
+- Активация нескольких модов за один раз без перезапуска игры.
+- Применение отложенных изменений при выходе из игры.
 
-~~~powershell
-git clone https://github.com/Civ5NetMods/Host-Guard.git
-git clone https://github.com/Civ5NetMods/Net-Mod-Loader.git
-Set-Location Net-Mod-Loader
-.\installer\build.ps1 -Game $Game -Test
-.\tests\TestRelease.ps1 -Game $Game
-~~~
+[Руководство по управлению модами и устранению неполадок](docs/GUIDE.ru.md)
 
-Установщик появится в **out\installer\NetModLoaderSetup-Dev.exe**. При первой сборке создаётся локальный ключ подписи модулей в Windows CNG. Чтобы использовать с этой сборкой Host Guard, соберите мод под той же учётной записью Windows с тем же ключом. Для подписи обновлений используется другой ключ.
+## English
 
-Сборка с параметром **-Release** использует закреплённые открытые ключи, включает канал GitHub и сохраняет установщик в **out\official\installer**. Подготовка подписанного обновления и восстановление ключей описаны в [инструкции для выпуска](docs/UPDATES.ru.md).
+Net Mod Loader adds **Multiplayer Mods** to the Civilization V main menu. From there, you can install and update multiplayer mods released by Civ5NetMods.
 
-При подготовке выпуска `StageRelease.ps1` и `StageModule.ps1 -Release` автоматически обновляют корневой `versions.json`. После загрузки EXE или ZIP в GitHub Releases опубликуйте этот файл в `main` загрузчика. Это относится и к выпускам отдельных модов.
+Civilization V doesn’t support mods in multiplayer by default. Net Mod Loader enables them without modifying or replacing any of the original game files, so you can update Civilization V as usual.
 
-## Структура
+Compatibility with third-party mods hasn’t been tested.
 
-- **src** содержит каталог модулей, код Lua, шаблоны меню, описание изменений интерфейса и инструменты подписи.
-- **installer** содержит графический установщик, клиент обновлений и настройки канала.
-- **tests** проверяет установку и откат, обновления, совместимость двух копий игры и интерфейс на русском и английском языках.
-- **out** создаётся при сборке. Не публикуйте эту папку целиком. В тестовых каталогах есть локальные пути и материалы из вашей установки игры.
+Requires Windows and the Brave New World expansion. Multiplayer mods are installed separately.
+
+### Installation
+
+#### Steam Workshop
+
+**Use this method for your first installation. After subscribing, you’ll need to run the installer manually.**
+
+1. Subscribe to [Net Mod Loader on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3858250019).
+2. Start Civilization V and open **Mods** from the main menu.
+3. Wait for the game to download and unpack Net Mod Loader, then close the game.
+4. Open the `Net Mod Loader (v 1)` folder under Documents. The usual path is `C:\Users\<username>\Documents\My Games\Sid Meier's Civilization 5\MODS\Net Mod Loader (v 1)`.
+5. Run `NetModLoaderSetup.exe` from that folder. Check the game folder, click **Install**, then **Finish**.
+6. Start the game again. You’ll see **Multiplayer Mods** in the main menu.
+
+After you restart the game, the loader and installed Civ5NetMods multiplayer mods will disappear from **Mods**. This is normal. You can now manage them under **Multiplayer Mods**.
+
+#### GitHub
+
+1. Close Civilization V. Download and run [NetModLoaderSetup.exe](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/latest/download/NetModLoaderSetup.exe).
+2. Check the game folder. If you have multiple copies of the game, select the one you want to use.
+3. Click **Install**, then **Finish**.
+4. Start the game and open **Multiplayer Mods** from the main menu.
+
+### Features
+
+- Install, enable, disable and remove multiplayer mods.
+- Check each mod’s status and see how many updates are available.
+- Update mods and the loader from within the game.
+- Activate several mods at once without restarting the game.
+- Apply queued changes when you exit the game.
+
+[Guide to managing mods and troubleshooting](docs/GUIDE.en.md)
