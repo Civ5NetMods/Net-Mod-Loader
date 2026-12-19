@@ -10,7 +10,8 @@ local function bind()
         api=tr("Обновите загрузчик","Update loader"),
         path=tr("Путь не поддерживается","Unsupported path"),
         duplicate=tr("Две копии одной версии","Duplicate version"),
-        ready=tr("Работает","Running"), off=tr("Выключен","Off"),
+        inactive=tr("Неактивен","Inactive"), ready=tr("Работает","Running"), off=tr("Выключен","Off"),
+        stopping=tr("Отключается…","Disabling…"),
         pending=tr("Загружается","Loading"), storage=tr("Ошибка настроек","Settings error"),
         missing=tr("Нет служебного мода","Helper missing"),
         version=tr("Обновите загрузчик","Update loader"),
@@ -33,7 +34,7 @@ local function bind()
     local function entry(spec)
         return session and session.items[spec.id] or {state=status}
     end
-    local renderUpdates,changing
+    local renderUpdates,changing,discover,applying
     local function switchesChanged()
         for _,s in ipairs(installed) do
             local e=entry(s)
@@ -71,7 +72,7 @@ local function bind()
                 if on == nil then on = e.enabled end
                 Controls["C5MLName"..i]:SetText(spec.name.."  v"..tostring(spec.version))
                 Controls["C5MLState"..i]:SetText(labels[e.state] or labels.error)
-                Controls["C5MLToggle"..i]:SetDisabled(not session or e.locked==true)
+                Controls["C5MLToggle"..i]:SetDisabled(not session or e.locked==true or e.state=="stopping")
                 Controls["C5MLOn"..i]:SetHide(not on)
                 Controls["C5MLOff"..i]:SetHide(not not on)
                 Controls["C5MLToggleLabel"..i]:SetText(on and tr("Вкл","On") or tr("Выкл","Off"))
@@ -80,6 +81,42 @@ local function bind()
         end
         if renderUpdates then renderUpdates() end
     end
+    -- Only a ready module may opt into pausing dispatch while keeping its DLL.
+    -- A missing or failing readiness check preserves the restart workflow.
+    local function canToggle(e)
+        if e.state~="ready" and not e.paused then return false end
+        local check=e.module and e.module.C5MLCanToggle
+        if type(check)~="function" then return false end
+        local ok,idle=pcall(check)
+        return ok and idle==1
+    end
+    local function stopManaged(spec,e,changingFiles)
+        local ok,code=pcall(e.stop)
+        if ok and code==1 then
+            e.module,e.stop,e.next,e.enabled,e.state=nil,nil,nil,false,"off"
+            log("toggle "..spec.id.."=off unloaded")
+        elseif ok and (code==0 or code==-2) then
+            -- Existing readers or a background request still hold the image.
+            e.module,e.next,e.enabled,e.state=nil,nil,false,"stopping"
+        elseif ok and code==-1 and e.state=="ready" then
+            if changingFiles then return false end
+            e.next=false
+        else
+            e.locked,e.state=true,"error"
+            log("stop failed "..spec.id)
+        end
+    end
+    local function pollStops()
+        local changed=false
+        for _,spec in ipairs(installed) do
+            local e=entry(spec)
+            if e.state=="stopping" then
+                stopManaged(spec,e)
+                if e.state~="stopping" then changed=true end
+            end
+        end
+        if changed then render() end
+    end
     local function setSwitch(spec,on)
         local e=entry(spec)
         local saved,result = pcall(function()
@@ -87,20 +124,46 @@ local function bind()
             db.SetValue("Enabled_"..spec.id, on and "1" or "0")
             return preference(db,spec) == on
         end)
-        if saved and result then e.next=on;return true end
+        if saved and result then
+            if e.reopen then
+                if on==e.enabled then
+                    e.next=nil
+                elseif on then
+                    e.enabled=true
+                    openManaged(e)
+                    log("toggle "..spec.id.."="..e.state.." managed")
+                elseif e.stop then
+                    stopManaged(spec,e)
+                else
+                    e.state,e.enabled,e.next="off",false,nil
+                end
+            elseif e.cold then
+                e.enabled,e.state=on,on and "inactive" or "off"
+            elseif on==e.enabled then
+                e.next=nil
+            elseif canToggle(e) then
+                e.next,e.enabled,e.paused=nil,on,not on
+                e.state=on and "ready" or "off"
+                log("toggle "..spec.id.."="..e.state.." resident")
+            else e.next=on end
+            return true
+        end
         return false
     end
     local function toggle(i)
         local spec=catalog[(page-1)*rows+i]
         if not spec or spec.offer or not session or (changing and changing(spec)) then return end
         local e=entry(spec)
-        if e.locked then return end
+        if e.locked or e.state=="stopping" then return end
         local on=e.next
         if on==nil then on=e.enabled end
         if setSwitch(spec,not on) then render()
         else Controls.C5MLFooter:SetText(tr("Не удалось сохранить настройку.","Could not save setting.")) end
     end
     local function show(value)
+        if applying and applying() and not value then return end
+        if value and discover then discover() end
+        if session and not value then session.returnPage=nil end
         visible = value
         Controls.C5MLOverlay:SetHide(not value)
         if value then render() end

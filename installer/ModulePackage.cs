@@ -62,7 +62,7 @@ public sealed class ModulePackage {
             BitConverter.ToInt32(record,4)==version && Field(record,20,32)==id);
         VerifySignature(record.Take(308).ToArray(),record.Skip(308).ToArray(),key);
         int flags=BitConverter.ToInt32(record,12);
-        Require(flags>=1 && flags<=15 && (flags&7)!=0);
+        Require(flags>=1 && flags<=31 && (flags&7)!=0 && ((flags&16)==0 || (flags&1)!=0));
         return flags;
     }
     static Guid Identity(byte[] data,int version){
@@ -202,6 +202,35 @@ public sealed class ModulePackage {
             else if(expected==null)File.Move(tmp,path);
             else File.Replace(tmp,path,null);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    // Keep staging outside MODS so Civ V never discovers a partial .modinfo or DLL.
+    internal void PublishNew(Dictionary<string,byte[]> next){
+        Require(Installing && folder!=null);
+        string stage=Path.Combine(Path.GetDirectoryName(mods),".c5ml-"+Guid.NewGuid().ToString("N"));
+        Safe(stage);
+        Require(!Directory.Exists(stage));
+        Directory.CreateDirectory(stage);
+        var created=new List<string>();
+        bool published=false;
+        try{
+            PrepareInstall(next);
+            foreach(var pair in next){
+                string path=Path.Combine(stage,pair.Key);
+                Write(path,pair.Value,null);
+                created.Add(path);
+                Require(Read(path,Limit).SequenceEqual(pair.Value));
+            }
+            PrepareInstall(next);
+            Directory.CreateDirectory(mods);
+            if(Directory.Exists(folder))Directory.Delete(folder,false);
+            Directory.Move(stage,folder);
+            published=true;
+        }finally{
+            if(!published){
+                foreach(string path in created)File.Delete(path);
+                Directory.Delete(stage,false);
+            }
+        }
     }
     public string Apply(Dictionary<string,byte[]> next,Action<int> progress){
         Require(folder!=null);

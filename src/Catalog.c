@@ -1,4 +1,4 @@
-// Read-only local catalogue. No module loading, no access to the game engine.
+// Scanning only validates metadata. Managed DLLs open on explicit activation.
 typedef unsigned int U;
 typedef unsigned char B;
 typedef unsigned short W;
@@ -117,11 +117,17 @@ static void str(VM *L,const char *k,const char *s){lua_pushstring(L,k);lua_pushs
 static void integer(VM *L,const char *k,U i){lua_pushstring(L,k);lua_pushinteger(L,(int)i);lua_rawset(L,-3);}
 #ifdef CML_UPDATES
 static U registerModule(U installed);
+#ifdef CML_MANAGED
+static int rememberInstance(U,U,U);
+static int controller(VM *,U);
+static void retireInstance(U);
 #endif
-static int record(VM *L,Crypto *c){
+static int managedProduct(const char *id);
+#endif
+static int record(VM *L,Crypto *c,int listing){
     if(!signedRecord(c))return 0;
     U version=num(manifest+4),api=num(manifest+8),flags=num(manifest+12);
-    if(!version||version>0x7fffffffu||!api||api>65535||!(flags&7)||flags>15||
+    if(!version||version>0x7fffffffu||!api||api>65535||!(flags&7)||flags>31||((flags&16)&&!(flags&1))||
        !field(20,32,0)||!field(52,48,1)||(manifest[100]&&!field(100,48,0)))return 0;
     const B *d=manifest+148;
     const char *why=0;
@@ -133,16 +139,27 @@ static int record(VM *L,Crypto *c){
     lua_createtable(L,0,12);
     str(L,"id",(char*)manifest+20);str(L,"name",(char*)manifest+52);
 #ifdef CML_UPDATES
-    integer(L,"target",registerModule(version));
+    U t=registerModule(version);
+#ifdef CML_MANAGED
+    if(!why && !listing && !rememberInstance(t,version,flags))why="busy";
+#else
+    if(flags&16)why="api";
+#endif
+    integer(L,"target",t);
+    integer(L,"workshop",managedProduct((char*)manifest+20));
 #endif
     integer(L,"version",version);integer(L,"api",api);
+#if !defined(CML_UPDATES) && !defined(CML_TEST)
+    if(flags&16)why="api";
+#endif
+    integer(L,"managed",(flags&16)!=0);
     integer(L,"enabled",flags&8);integer(L,"native",flags&1);
     integer(L,"Session",flags&2);integer(L,"Lobby",flags&4);
     str(L,"check",(char*)manifest+100);integer(L,"expected",num(manifest+16));
-    if(why)str(L,"problem",why);else str(L,"base",ascii);
+    if(why)str(L,"problem",why);else if(!listing)str(L,"base",ascii);
     return 1;
 }
-static int collect(VM *L,Crypto *c,U *rejected){
+static int collect(VM *L,Crypto *c,U *rejected,int listing){
 #ifdef CML_TEST
     if(!concat(root,TEST_ROOT,L"\\",L""))return 0;
 #else
@@ -159,15 +176,22 @@ static int collect(VM *L,Crypto *c,U *rejected){
         if(!concat(folder,root,f.name,L"\\")||!concat(full,folder,L"C5ML.module",L""))continue;
         if(GetFileAttributesW(full)==0xffffffffu)continue;
         if(count>=128||*rejected>=128){ok=0;break;}
-        if(record(L,c))lua_rawseti(L,-2,++count);else (*rejected)++;
+        if(record(L,c,listing))lua_rawseti(L,-2,++count);else (*rejected)++;
     }while(FindNextFileW(search,&f));
     if(GetLastError()!=18)ok=0;
     FindClose(search);return ok;
 }
 #ifdef CML_UPDATES
+static int scanCatalog(VM *L,int listing);
+#include "WorkshopView.h"
+#include "WorkshopIndex.h"
 #include "../installer/UpdateBridge.h"
+#include "WorkshopBrowser.h"
+#ifdef CML_MANAGED
+#include "Managed.h"
 #endif
-__declspec(dllexport) int luaopen_C5MLCatalog(VM *L){
+#endif
+static int scanCatalog(VM *L,int listing){
     Crypto c={0,0};Handle algorithm=0;
     U rejected=0;int ok=0;
     lua_createtable(L,0,4);lua_pushstring(L,"items");lua_createtable(L,8,0);
@@ -175,16 +199,25 @@ __declspec(dllexport) int luaopen_C5MLCatalog(VM *L){
        BCryptOpenAlgorithmProvider(&algorithm,alg,0,0)>=0&&
        BCryptImportKeyPair(algorithm,0,blob,&c.key,publicKey,sizeof publicKey,0)>=0)
 #ifdef CML_UPDATES
-        ok=collectWhenIdle(L,&c,&rejected);
+        ok=collectWhenIdle(L,&c,&rejected,listing);
 #else
-        ok=collect(L,&c,&rejected);
+        ok=collect(L,&c,&rejected,listing);
+#endif
+    lua_rawset(L,-3);
+#ifdef CML_UPDATES
+    browserStatus(L,&c,!listing && ok);
 #endif
     if(c.key)BCryptDestroyKey(c.key);
     if(algorithm)BCryptCloseAlgorithmProvider(algorithm,0);
     if(c.hash)BCryptCloseAlgorithmProvider(c.hash,0);
-    lua_rawset(L,-3);integer(L,"ok",ok);integer(L,"rejected",rejected);
+    integer(L,"ok",ok);integer(L,"rejected",rejected);
 #ifdef CML_UPDATES
+    integer(L,"live",1);
+    if(listing)return 1;
     lua_pushstring(L,"update");lua_pushcclosure(L,update,0);lua_rawset(L,-3);
 #endif
     return 1;
+}
+__declspec(dllexport) int luaopen_C5MLCatalog(VM *L){
+    return scanCatalog(L,0);
 }

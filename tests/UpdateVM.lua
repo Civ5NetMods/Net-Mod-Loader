@@ -12,6 +12,11 @@ local section=assert(menu:match("^(.-)%-%-+[\r\n]+%-%- Main Menu"))
 local lib=assert(package.loadlib(dir.."/helper-tests/C5MLCatalog.dll","luaopen_C5MLCatalog"))
 local real=lib()
 assert(type(real.update)=="function","catalogue does not publish worker")
+local listed=real.update(11,0)
+assert(listed.ok==1 and not listed.update and #listed.items==#real.items)
+for _,m in ipairs(listed.items) do assert(not m.base) end
+assert(real.live==1 and listed.live==1)
+assert(real.update(10,0)==nil and real.update(12,0)==nil and real.update(13,0)==nil)
 assert(real.update(6,0)==1 and real.update(6,0)==0 and real.update(7,0)==1)
 assert(real.update(8,0)==1) -- emptied queue cannot launch a worker
 if not section:find("local configured=true",1,true) then
@@ -29,7 +34,7 @@ local function run(ru,offline,mode)
     local closed=0
     local function control()
         return {SetHide=function(c,v)c.hidden=v end,SetText=function(c,v)c.text=v end,
-            SetOffsetX=function(c,v)c.x=v end,SetToolTipString=function(c,v)c.tip=v end,
+            SetOffsetVal=function(c,x,y)c.x=x;c.y=y end,SetOffsetX=function(c,v)c.x=v end,SetToolTipString=function(c,v)c.tip=v end,
             SetDisabled=function(c,v)c.disabled=v end,RegisterCallback=function(c,_,f)c.click=f end}
     end
     Controls=setmetatable({},{__index=function(t,id)
@@ -52,8 +57,30 @@ local function run(ru,offline,mode)
         end
     end
     local calls,pending={},nil
+    local additions,activations={},0
+    if mode=="install" or mode=="workshop" then
+        Modding.GetActivatedMods=function() return {} end
+        Modding.GetLatestInstalledModVersion=function() return 1 end
+        Modding.DeactivateMods=function() end
+        Modding.ActivateSpecificMod=function()
+            activations=activations+1
+            slot.ran=true
+            for _,spec in ipairs(additions) do
+                local e=slot.prepare(spec.id,spec.name,1,true,nil,spec.target)
+                assert(e.enabled and e.state=="pending")
+                e.state="ready"
+            end
+        end
+    end
     if mode then
         slot.update=function(op,target)
+            if op==11 then return {ok=1,items=additions,rejected=0,workshopFilter=2,workshopReads=0,workshopPresent=0,workshopErrors=0} end
+            if op==10 then
+                assert(not pending)
+                calls[#calls+1]=target..":"..op
+                pending={op=op,target=target}
+                return 1
+            end
             if op>=4 then calls[#calls+1]=target..":"..op;return 1 end
             if op~=0 then
                 assert(not pending,"concurrent requests")
@@ -64,6 +91,11 @@ local function run(ru,offline,mode)
             assert(pending and pending.target==target)
             local p=pending.op
             pending=nil
+            if p==10 then
+                local id=target==129 and "SecondMod" or "AnotherMod"
+                additions[#additions+1]={id=id,name=id=="SecondMod" and "Second Mod" or "Another Mod",workshop=target==129 and 1 or 0,target=#additions+1,version=1,enabled=8,api=1}
+                return {state=4,target=target}
+            end
             if p==1 or p==2 then
                 assert(target==0)
                 if mode=="unavailable" then return {state=5,target=0} end
@@ -73,18 +105,18 @@ local function run(ru,offline,mode)
                     if (mode=="count" or mode=="loader") and i==0 then state=2 end
                     if mode=="count" and i==6 then state=3 end
                     if mode=="refresh" then state=p==1 and (i==1 and 9 or 1) or (i<2 and 2 or 1) end
-                    if mode=="current" and i==1 then state=1 end
+                    if mode=="install" or mode=="current" and i==1 then state=1 end
                     rows[i]={state=state,version=mode=="current" and "1.0.0" or "2",notes="changes",notesRu="изменения"}
                 end
                 if mode=="install" or (mode=="offers" and p==1) then
-                    rows[129]={id="HostGuard",state=2,version="1.0.0",notes="changes",notesRu="изменения"}
+                    rows[129]={id="SecondMod",workshop=1,state=2,version="1.0.0",notes="changes",notesRu="изменения"}
                     if mode=="offers" then
                         rows[129].id="OtherMod"
                         for j=130,133 do rows[j]={id="Other"..j,state=3,version="1.0.0"} end
                     end
                 end
                 if mode=="install" then
-                    rows[130]={id="AnotherMod",state=2,version="1.0.1"}
+                    rows[130]={id="AnotherMod",workshop=0,state=2,version="1.0.1"}
                     if p==2 then rows[129]=nil end
                 end
                 return {state=1,target=0,items=rows}
@@ -116,6 +148,30 @@ local function run(ru,offline,mode)
             c.click()
         end
         assert(Controls.C5MLApply.hidden and Controls.C5MLUndo.hidden)
+        if mode=="workshop" then
+            local earlier=slot.items.Sample6
+            press("Close")
+            additions[1]={id="Late",name="Late",target=7,version=1,enabled=8,api=1,problem="integrity"}
+            press("Open");press("Next")
+            assert(Controls.C5MLToggle2.disabled and Controls.C5MLActivate.hidden)
+            assert(Controls.C5MLState2.text==(ru and "Файлы модуля изменены" or "Module files changed"))
+            press("Close")
+            additions[1].problem=nil
+            press("Open");tick();tick()
+            assert(not Controls.C5MLActivate.hidden and Controls.C5MLPage.text=="2 / 2")
+            assert(activations==0 and #slot.order==7 and not Controls.C5MLOn2.hidden)
+            press("Activate")
+            assert(activations==1 and closed==0 and slot.items.Sample6==earlier)
+            Controls.C5MLOverlay.hidden=true
+            assert(loadstring(code))()
+            assert(not Controls.C5MLOverlay.hidden and Controls.C5MLPage.text=="2 / 2")
+            assert(Controls.C5MLActivate.hidden and Controls.C5MLState2.text==(ru and "Работает" or "Running"))
+            assert(#slot.order==7)
+            press("Close")
+            assert(loadstring(code))()
+            assert(Controls.C5MLOverlay.hidden)
+            return
+        end
         if mode=="queued" then
             tick();press("Remove1");tick()
             assert(Controls.C5MLToggle1.hidden and not Controls.C5MLRestore1.hidden)
@@ -131,9 +187,8 @@ local function run(ru,offline,mode)
         tick();tick()
         if mode=="install" then
             local missing=ru and "Не установлен" or "Not installed"
-            local ready=ru and "Готов к установке" or "Ready to install"
-            local restart=ru and "Ожидает перезагрузки" or "Waiting for restart"
-            assert(Controls.C5MLName2.text=="Host Guard  v1.0.0" and #slot.order==0)
+            local inactive=ru and "Неактивен" or "Inactive"
+            assert(Controls.C5MLName2.text=="Second Mod  v1.0.0" and #slot.order==0)
             assert(Controls.C5MLState2.text==missing)
             assert(Controls.C5MLToggle2.hidden and Controls.C5MLToggleLabel2.hidden and Controls.C5MLRemove2.hidden)
             assert(Controls.C5MLModUpdate2.x==782 and not Controls.C5MLModNotes2.hidden)
@@ -141,22 +196,36 @@ local function run(ru,offline,mode)
             press("ModNotes2");assert(Controls.C5MLInstall.hidden)
             assert(Controls.C5MLNotesBody.text==(ru and "изменения" or "changes"))
             press("Dismiss")
-            press("ModUpdate2");press("ModUpdate1")
-            assert(Controls.C5MLModStatus2.text:find("44%",1,true) and not Controls.C5MLApply.hidden)
+            press("ModUpdate2")
+            assert(Controls.C5MLNotesBody.text:find("Steam",1,true) and not Controls.C5MLInstall.hidden)
+            assert(Controls.C5MLInstallLabel.text==(ru and "Установить" or "Install"))
+            press("Dismiss")
+            press("ModUpdate2");press("Install")
+            assert(table.concat(calls,","):find("129:14",1,true))
+            press("ModUpdate1")
+            assert(table.concat(calls,","):find("130:4",1,true))
+            assert(Controls.C5MLModStatus2.text:find("44%",1,true) and Controls.C5MLApply.hidden)
             assert(Controls.C5MLModUpdate2.x==782 and Controls.C5MLModNotes2.hidden)
             assert(Controls.C5MLRemoveLoader.disabled and Controls.C5MLOpen.text==caption)
             assert(Controls.C5MLState2.text==missing)
-            tick();tick();tick()
-            assert(Controls.C5MLState2.text==ready and Controls.C5MLModStatus2.text==restart)
-            assert(Controls.C5MLState1.text==ready and Controls.C5MLModStatus1.text==restart)
-            assert(closed==0 and table.concat(calls,",")=="0:1,129:4,129:3,130:4,130:3")
-            press("Refresh");tick()
-            assert(Controls.C5MLName2.text=="Host Guard  v1.0.0" and not Controls.C5MLApply.hidden)
-            press("ModUpdate2")
-            assert(Controls.C5MLRow2.hidden)
-            assert(Controls.C5MLState1.text==ready and Controls.C5MLModStatus1.text==restart)
-            press("Undo");assert(Controls.C5MLApply.hidden and not Controls.C5MLRemoveLoader.disabled)
-            assert(Controls.C5MLState1.text==missing and Controls.C5MLModStatus1.text~=restart)
+            tick()
+            assert(Controls.C5MLModUpdate2.hidden and Controls.C5MLModStatus2.text==(ru and "Установка…" or "Installing…"))
+            for i=1,12 do tick() end
+            assert(Controls.C5MLState1.text==inactive and Controls.C5MLState2.text==inactive)
+            assert(#slot.order==2 and #additions==2 and Controls.C5MLRow3.hidden)
+            assert(Controls.C5MLApply.hidden and not Controls.C5MLActivate.hidden and not Controls.C5MLOn2.hidden)
+            assert(activations==0 and closed==0)
+            press("Remove1")
+            assert(not Controls.C5MLApply.hidden and Controls.C5MLActivate.y==66)
+            press("Restore1")
+            assert(Controls.C5MLActivate.y==0 and Controls.C5MLApply.hidden)
+            press("Activate")
+            assert(activations==1 and closed==0 and Controls.C5MLActivate.hidden)
+            Controls.C5MLOverlay.hidden=true
+            assert(loadstring(code))()
+            assert(not Controls.C5MLOverlay.hidden and Controls.C5MLState2.text==(ru and "Работает" or "Running"))
+            press("Close")
+            assert(slot.returnPage==nil)
             return
         end
         if mode=="loader" then
@@ -264,8 +333,8 @@ local function run(ru,offline,mode)
 end
 for _,ru in ipairs({true,false}) do
     run(ru,true,"loader")
-    for _,mode in ipairs({"offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","offers"}) do
+    for _,mode in ipairs({"offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
         run(ru,mode=="offline",mode)
     end
 end
-return "PASS RU/EN batch install, updates, queued removal, undo, toggle, progress, mid-download exit, stock exit, loader warning, pagination, refresh"
+return "PASS RU/EN Workshop discovery, integrity errors, page restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, stock exit, loader warning, pagination, refresh"

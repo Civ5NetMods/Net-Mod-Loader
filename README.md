@@ -1,6 +1,6 @@
 # Net Mod Loader
 
-[**Скачать / Download Net Mod Loader v0.9.4 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.4/NetModLoaderSetup.exe)
+[**Скачать / Download Net Mod Loader v0.9.5 (EXE)**](https://github.com/Civ5NetMods/Net-Mod-Loader/releases/download/v0.9.5/NetModLoaderSetup.exe)
 
 Закройте игру и запустите `NetModLoaderSetup.exe`. После установки откройте «Сетевые модификации» в главном меню.
 
@@ -8,17 +8,18 @@ Close the game and run `NetModLoaderSetup.exe`. After installation, open **Multi
 
 A Windows loader for Civilization V multiplayer modules. It adds a **Multiplayer Mods** menu and leaves the original game executables and GameCore intact. Requires Brave New World. [Host Guard](https://github.com/Civ5NetMods/Host-Guard) is distributed separately.
 
-Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Здесь можно устанавливать, обновлять и удалять сетевые моды. Изменения из очереди применяются после штатного выхода из игры. В сборке для разработки канал обновлений по умолчанию отключён.
+Загрузчик добавляет в главное меню Civilization V пункт **Сетевые модификации**. Первая строка показывает версию и состояние загрузчика. Здесь можно устанавливать, обновлять и удалять сетевые моды. Новые моды можно установить и активировать без перезапуска. Моды с поддержкой выгрузки можно обновлять и удалять в главном меню. Для остальных загрузчик сохраняет изменения в очереди до штатного выхода из игры. В сборке для разработки канал обновлений по умолчанию отключён.
 
 [Установка и удаление](docs/INSTALL.ru.md) · [Настройка обновлений и подготовка выпуска](docs/UPDATES.ru.md)
 
-[Host Guard v1.0.0 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.0/HostGuard.zip)
+[Host Guard v1.0.1 (ZIP)](https://github.com/Civ5NetMods/Host-Guard/releases/download/v1.0.1/HostGuard.zip)
 
 ## Сборка для разработчиков
 
-Используйте Windows PowerShell 5.1, .NET Framework 4.8, Node.js 24 и LLVM с поддержкой x86 под Windows. В каталоге LLVM должны быть `clang.exe`, `llvm-dlltool.exe` и `ld.lld.exe`. Добавьте его в PATH или задайте переменную среды `CIV5_LLVM`. Для тестов укажите в переменной `$Game` полный путь к вашей копии Civilization V с Brave New World. Игра для тестов не запускается.
+Используйте Windows PowerShell 5.1, .NET Framework 4.8, Node.js 24 и LLVM с поддержкой x86 под Windows. В каталоге LLVM должны быть `clang.exe`, `llvm-dlltool.exe` и `ld.lld.exe`. Добавьте его в PATH или задайте переменную среды `CIV5_LLVM`. Для сборки сетевого обработчика нужны исходники Host Guard. Поместите оба проекта рядом или укажите корень Host Guard в переменной среды `CIV5_HOST_GUARD`. Для тестов укажите в переменной `$Game` полный путь к вашей копии Civilization V с Brave New World. Игра для тестов не запускается.
 
 ~~~powershell
+git clone https://github.com/Civ5NetMods/Host-Guard.git
 git clone https://github.com/Civ5NetMods/Net-Mod-Loader.git
 Set-Location Net-Mod-Loader
 .\installer\build.ps1 -Game $Game -Test

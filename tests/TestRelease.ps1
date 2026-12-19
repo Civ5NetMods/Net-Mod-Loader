@@ -3,6 +3,12 @@ $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
 $test=Join-Path $project ('out\release-tests\'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory("$test\out")
+if(!$env:CIV5_HOST_GUARD){
+ foreach($name in 'civ5-host-guard','Host-Guard','HostGuard'){
+  $candidate=Join-Path (Split-Path $project) $name
+  if(Test-Path -LiteralPath "$candidate\src\native\Resident.c"){$env:CIV5_HOST_GUARD=$candidate;break}
+ }
+}
 Copy-Item -LiteralPath "$project\installer","$project\tests","$project\src" -Destination $test -Recurse
 $ec=[Security.Cryptography.ECDsaCng]::new(256)
 try{
@@ -60,7 +66,7 @@ function Open-ReleaseSigner($Role){
  [IO.File]::AppendAllText("$test\src\Sign.ps1",([Environment]::NewLine+$mock+[Environment]::NewLine))
  . "$test\src\Sign.ps1"
  Add-Type -AssemblyName System.IO.Compression.FileSystem
- function New-TestModule([string]$Id,[int]$Version,[string]$Contents){
+ function New-TestModule([string]$Id,[int]$Version,[string]$Contents,[string]$Publication){
   $parent=Join-Path $test ([guid]::NewGuid().ToString('N'))
   $dir=Join-Path $parent $Id
   [void][IO.Directory]::CreateDirectory($dir)
@@ -76,16 +82,21 @@ function Open-ReleaseSigner($Role){
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,"$Id/$($file.Name)")
    }
   }finally{$zip.Dispose()}
-  & "$test\installer\StageModule.ps1" -Release -Id $Id -Archive $archive -ReleaseVersion "1.0.$($Version-1)" -Notes Test -NotesRu Test
+  $options=@{}
+  if($Publication){$options.WorkshopId=$Publication}
+  & "$test\installer\StageModule.ps1" @options -Release -Id $Id -Archive $archive -ReleaseVersion "1.0.$($Version-1)" -Notes Test -NotesRu Test
  }
  $first=New-TestModule HostGuard 1 'return 1'
  $all=Read-TestCatalog
  if($all.Count -ne 2 -or $all['HostGuard'].version -ne '1' -or $all['HostGuard'].releaseVersion -ne '1.0.0' -or (Split-Path $first -Leaf) -ne 'v1.0.0'){throw 'Missing automatic module entry'}
- $other=New-TestModule OtherMod 1 'return true'
+ $other=New-TestModule OtherMod 1 'return true' '8589934634'
  $second=New-TestModule HostGuard 2 'return 2'
  $null=& "$test\installer\StageCatalog.ps1" -Loader $folder -SigningKey $ec.Key
  $all=Read-TestCatalog
  if($all.Count -ne 3 -or $all['HostGuard'].version -ne '2' -or $all['OtherMod'].version -ne '1' -or $all['NetModLoader'].version -ne $cfg.version){throw 'Lost catalog entry'}
+ if($all['OtherMod'].workshopId -cne '8589934634'){throw 'Lost Workshop ID'}
+ & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$test\tests\WorkshopIndex.ps1" -Game $Game -Native "$test\out\official\installer\native" -Catalog $repoFile -Repo $cfg.repository
+ if($LASTEXITCODE){throw 'Native Workshop index verification failed'}
  function Assert-CatalogRejected([scriptblock]$Operation){
   $before=(Get-FileHash $repoFile).Hash
   $output=(Get-FileHash $versions).Hash
@@ -93,6 +104,9 @@ function Open-ReleaseSigner($Role){
   try{& $Operation}catch{$rejected=$true}
   if(!$rejected -or (Get-FileHash $repoFile).Hash -ne $before -or (Get-FileHash $versions).Hash -ne $output){throw 'Unsafe catalog change'}
  }
+ Assert-CatalogRejected {New-TestModule OtherMod 2 'return 2'}
+ Assert-CatalogRejected {New-TestModule OtherMod 2 'return 2' '1234'}
+ Assert-CatalogRejected {New-TestModule AnotherMod 1 'return 1' '8589934634'}
  Assert-CatalogRejected {& "$test\installer\StageCatalog.ps1" -Modules $first}
  Assert-CatalogRejected {New-TestModule HostGuard 2 'return 99'}
  [IO.File]::WriteAllText("$second\HostGuard.zip",'changed')

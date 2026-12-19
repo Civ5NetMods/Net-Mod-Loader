@@ -1,23 +1,23 @@
 // Installed targets come from signed records. Offers come from the verified release feed. Lua passes a
 // numeric handle, never a path, URL, command line or installation directory.
-typedef struct {char id[32],version[16]; U installed,state,present,pending; char chosen[16],digest[64];} Target;
+typedef struct {char id[32],version[16]; U installed,state,present,pending,subscribe; char chosen[16],digest[64];} Target;
 enum {HEADER=8192, STRIDE=4160, MAX_TARGETS=129};
 static Target targets[MAX_TARGETS*2-1];
 enum {SLOTS=MAX_TARGETS*2-1, JOB_SIZE=120};
-static U targetCount,active;
+static U targetCount,active,batchTargets[MAX_TARGETS];
 static B catalogDigest[64];
 API U __stdcall WaitForSingleObject(Handle,U);
 API U __stdcall GetProcessId(Handle);
 API Handle __stdcall CreateMutexW(Handle,int,const W*);
 SYS ReleaseMutex(Handle);
 // A newly launched copy must not read a half-written MODS directory.
-static int collectWhenIdle(VM *L,Crypto *c,U *rejected){
+static int collectWhenIdle(VM *L,Crypto *c,U *rejected,int listing){
     Handle gate=CreateMutexW(0,0,L"Local\\NetModLoader.Setup.1");
     if(!gate)return 0;
     U state=WaitForSingleObject(gate,15000);
     int ok=0;
     if(state==0||state==128){
-        ok=collect(L,c,rejected);
+        ok=collect(L,c,rejected,listing);
         ReleaseMutex(gate);
     }
     CloseHandle(gate);
@@ -30,8 +30,10 @@ static U registerModule(U installed){
         for(j=0;j<32&&targets[i].id[j]==(char)manifest[20+j];j++){}
         if(j==32&&targets[i].installed==installed)return i;
     }
-    if(targetCount+1>=MAX_TARGETS)return 0;
-    i=++targetCount;
+    for(i=1;i<=targetCount&&targets[i].installed;i++){}
+    if(i>=MAX_TARGETS)return 0;
+    if(i>targetCount)targetCount=i;
+    targets[i].state=0;
     for(j=0;j<32;j++)targets[i].id[j]=(char)manifest[20+j];
     targets[i].installed=installed;
     return i;
@@ -59,7 +61,7 @@ static U writeQueue(B *dst){
         if(!a->pending)continue;
         if(dst){
             B *r=dst+32+count*JOB_SIZE;
-            storeNumber(r,a->pending);storeNumber(r+4,a->installed);
+            storeNumber(r,a->pending==4 && a->subscribe?14:a->pending);storeNumber(r+4,a->installed);
             for(U i=0;i<32;i++)r[8+i]=(B)a->id[i];
             for(U i=0;i<16;i++)r[40+i]=(B)a->chosen[i];
             for(U i=0;i<64;i++)r[56+i]=(B)a->digest[i];
@@ -112,18 +114,23 @@ static int launch(U op){
     if(ok){
         if(op==8)writeQueue(view);
         else if(op<=2){
-            view[4140]=(B)(targetCount+1);
+            // Keep Lua handles stable. Omit retired revisions from release checks.
+            U count=0;
             for(U t=0;t<=targetCount;t++){
-                B *row=view+HEADER+t*STRIDE;
+                if(t&&!targets[t].installed)continue;
+                batchTargets[count]=t;
+                B *row=view+HEADER+count++*STRIDE;
                 for(i=0;i<32;i++)row[4100+i]=(B)targets[t].id[i];
                 for(i=0;i<4;i++)row[4132+i]=(B)(targets[t].installed>>(8*i));
             }
+            view[4140]=(B)count;
         }
-        if(op==3){
+        if(op>=3&&op<=6){
             Target *a=targets+active;
             for(i=0;i<16;i++)view[4+i]=(B)a->chosen[i];
             for(i=0;i<32;i++)view[4100+i]=(B)a->id[i];
             storeNumber(view+4132,a->installed);
+            view[4220]=(B)(op==4 && a->subscribe);
             for(i=0;i<64;i++)view[4152+i]=(B)a->digest[i];
         }
         concat(cmd,L"C5MLUpdate.exe ",id,L" ");
@@ -174,14 +181,18 @@ static void pushBatch(VM *L){
     integer(L,"state",result);integer(L,"target",0);
     lua_pushstring(L,"items");lua_createtable(L,targetCount,1);
     U offerCount=result==1?num(view+4144):0;
+    if(result==1)refreshPublications();
     if(result==1)for(U i=0;i<64;i++)catalogDigest[i]=view[4152+i];
     for(U t=MAX_TARGETS;t<SLOTS;t++)targets[t].present=0;
     if(offerCount>=MAX_TARGETS)offerCount=0;
-    for(U row=0;row<=targetCount+offerCount;row++){
+    // A local rescan may have registered more targets since this worker started.
+    U count=num(view+4140);
+    if(!count||count>targetCount+1)count=0;
+    for(U row=0;row<count+offerCount;row++){
         U offset=HEADER+row*STRIDE;
         // Keep registered handles stable even when the offer list changes.
-        U t=row;
-        if(row>targetCount){
+        U t=row<count?batchTargets[row]:0;
+        if(row>=count){
             U freeSlot=SLOTS;
             for(t=MAX_TARGETS;t<SLOTS;t++){
                 if(targets[t].present)continue;
@@ -203,6 +214,7 @@ static void pushBatch(VM *L){
             copyField(targets[t].id,32,offset+4100);
             str(L,"id",targets[t].id);
         }
+        if(t)integer(L,"workshop",managedProduct(targets[t].id));
         if(state==1||state==2||state==3){
             copyField(targets[t].version,16,offset+4);
             copyField(enNotes,sizeof enNotes,offset+32);
@@ -226,7 +238,7 @@ static int schedule(U op,U t){
     Target *a=targets+t;
     if(op==7){
         if(operation==3&&active==t&&view)view[4148]=1;
-        a->pending=0;
+        a->pending=a->subscribe=0;
         return 1;
     }
     if(a->pending)return 0;
@@ -240,20 +252,62 @@ static int schedule(U op,U t){
         if(t)return 0;
         for(U i=0;i<SLOTS;i++)if(targets[i].pending==4)return 0;
     }
+    a->subscribe=0;
     a->pending=op;
     return 1;
 }
 // 0 poll, 1 cached check, 2 refresh, 3 download a queued package.
 static int update(VM *L){
-    U op=(U)lua_tointeger(L,1),t=(U)lua_tointeger(L,2),code=5;
-    if(t>=SLOTS||(t>targetCount&&(t<MAX_TARGETS||(!targets[t].present&&!targets[t].pending))))return 0;
+    U op=(U)lua_tointeger(L,1),t=(U)lua_tointeger(L,2),code=5,workshop=0;
+    if(op==11&&!t)return scanCatalog(L,1);
+#ifdef CML_MANAGED
+    if(op==15)return controller(L,t);
+#endif
+    if(t>=SLOTS)return 0;
+    // The pinned offer may have disappeared from the latest feed while queued.
+    if(t>targetCount&&!(op==0&&process&&active==t)&&
+       (t<MAX_TARGETS||(!targets[t].present&&!targets[t].pending)))return 0;
+    if(t&&t<MAX_TARGETS&&!targets[t].installed&&op!=0)return 0;
+    // 12/13 transfer a prepared update/removal from the exit queue to a live worker.
+    if(op==12||op==13){
+        Target *a=targets+t;
+        if(!t||t>=MAX_TARGETS||process||exitMap||a->pending!=(op==12?4u:5u)||
+           (op==12&&a->state!=3))return 0;
+        active=t;
+        if(!launch(op==12?5:6))return 0;
+        a->pending=0;
+        lua_pushinteger(L,1);return 1;
+    }
     if(op==8){lua_pushinteger(L,!t&&confirmExit(lua_tointeger(L,3)==1));return 1;}
+    // Transfer a verified first install out of the exit queue before publishing it.
+    if(op==10){
+        if(t<MAX_TARGETS||targets[t].pending!=4||targets[t].installed||process||exitMap)return 0;
+        active=t;
+        if(!launch(4))return 0;
+        targets[t].pending=0;
+        lua_pushinteger(L,1);return 1;
+    }
+    // Explicit install-and-subscribe confirmation. No publication ID from Lua.
+    if(op==14){
+        int queued=t>=MAX_TARGETS && !targets[t].installed && managedProduct(targets[t].id) && schedule(4,t);
+        if(queued)targets[t].subscribe=1;
+        lua_pushinteger(L,queued);return 1;
+    }
     if(op>=4){lua_pushinteger(L,schedule(op,t));return 1;}
     if((op==1||op==2)&&t)return 0;
     if(process&&(!GetExitCodeProcess(process,&code)||code!=259)){
         result=code>=1&&code<=9?code:5;
         int batch=operation<=2;
         if(batch)pushBatch(L);
+        else if(result==4&&operation==4)workshop=num(view+4216);
+        else if(result==4&&(operation==5||operation==6)){
+            if(operation==6)workshop=num(view+4216);
+#ifdef CML_MANAGED
+            retireInstance(active);
+#endif
+            targets[active].installed=0;
+            targets[active].state=0;
+        }
         else if(result==3&&targets[active].pending==4)targets[active].state=3;
         CloseHandle(process);process=0;releaseMap();operation=0;
         if(batch)return 1;
@@ -265,5 +319,6 @@ static int update(VM *L){
     lua_createtable(L,0,4);
     integer(L,"state",process?0:result);integer(L,"op",operation);integer(L,"target",active);
     integer(L,"progress",view?num(view):0);
+    if(workshop)integer(L,"workshop",workshop);
     return 1;
 }

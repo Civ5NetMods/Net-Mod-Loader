@@ -19,6 +19,7 @@
     init(loader)
     for _,spec in ipairs(installed) do init(spec) end
     local function rebuild()
+        for i,spec in ipairs(installed) do catalog[i]=spec end
         for i=#catalog,#installed+1,-1 do catalog[i]=nil end
         local list={}
         for _,spec in pairs(q.offers) do list[#list+1]=spec end
@@ -47,29 +48,54 @@
     local function at(i) return states[catalog[(page-1)*rows+i]] end
     local function hasUpdate(s) return s.state==2 or s.state==3 end
     local function removing(s) return s.job and s.job.op~=4 end
+    applying=function() return q.active and q.active.live or false end
+    local function canLive(s)
+        if not session or not session.live or session.status~="done" or s.spec==loader or s.spec.offer then return false end
+        local e=entry(s.spec)
+        return not e.locked and e.next==nil and (e.cold or (e.scripts and e.state=="ready") or e.reopen and (e.state=="off" or e.stop and e.state=="ready")) or false
+    end
     local function closing() return q.exiting==true end
-    changing=function(spec) return closing() or details or removing(states[spec]) end
+    changing=function(spec) return closing() or details or applying() or removing(states[spec]) or (states[spec].job and states[spec].job.live) end
+    local function candidates()
+        local wanted={}
+        if session and session.status=="done" and not removing(states[loader]) then
+            for _,spec in ipairs(installed) do
+                local e=entry(spec)
+                if e.cold and e.enabled and not e.locked and not states[spec].job then wanted[spec.id]=spec end
+            end
+        end
+        return wanted
+    end
     local function pending()
-        local count,downloads=0,0
+        local count,downloads,onExit=0,0,0
         for _,s in pairs(states) do
             if s.job then
-                count=count+1
+                if not s.job.installing then count=count+1 end
+                if (not s.spec.offer and not s.job.live) or s.job.failed then onExit=onExit+1 end
                 if s.job.op==4 then downloads=downloads+1 end
             end
         end
-        return count,downloads
+        return count,downloads,onExit
     end
     local function fields(s)
         local j=s.job
+        if j and j.live and j.installing then
+            if j.op==5 then return tr("Удаление…","Removing…") end
+            return tr("Обновление…","Updating…")
+        end
         if removing(s) then return tr("[COLOR_NEGATIVE_TEXT]На удалении[ENDCOLOR]","[COLOR_NEGATIVE_TEXT]Pending removal[ENDCOLOR]") end
         if j then
+            if j.installing then return tr("Установка…","Installing…") end
             local cancel=tr("Отменить","Cancel")
+            if j.ready and j.live then return tr("Ожидает обновления","Waiting to update"),cancel end
             if j.ready then
-                return s.spec.offer and tr("Ожидает перезагрузки","Waiting for restart") or tr("Готов к обновлению","Ready to update"),cancel
+                return tr("Готов к обновлению","Ready to update"),cancel
             elseif j.failed then return tr("Повтор при выходе","Retry on exit"),cancel
             elseif j.progress then return tr("Скачивание ","Downloading ")..j.progress.."%",cancel
             else return tr("Ожидает скачивания","Waiting to download"),cancel end
         end
+        if s.liveError then return s.liveError,hasUpdate(s) and tr("Обновить","Update") or nil end
+        if s.installError then return tr("Ошибка установки","Install failed"),tr("Повторить","Retry") end
         if s.state==0 then return tr("Проверяем…","Checking…")
         elseif s.state==1 then return tr("Актуальная версия","Up to date")
         elseif hasUpdate(s) then
@@ -88,13 +114,13 @@
         label:SetText(action or "")
         button:SetHide(not action)
         button:SetDisabled(closing() or not action or (not s.job and (not configured or blocked or false)))
-        button:SetToolTipString(s.job and msg or tr("Применится при выходе из игры","Applies when you exit the game"))
+        button:SetToolTipString(s.job and msg or s.spec.offer and tr("Установить сейчас","Install now") or canLive(s) and tr("Обновить сейчас","Update now") or tr("Применится при выходе из игры","Applies when you exit the game"))
         remove:SetHide(s.spec.offer==true or s.job~=nil)
         local conflict=s.spec==loader and downloads>0
-        remove:SetDisabled(not s.managed or closing() or conflict)
+        remove:SetDisabled(not s.managed or closing() or conflict or applying())
         remove:SetToolTipString(conflict and tr("Сначала отмените установки и обновления","Cancel pending installs and updates first") or
-            tr("Добавить в очередь на удаление","Queue for removal"))
-        restore:SetHide(not gone)
+            canLive(s) and tr("Удалить сейчас","Remove now") or tr("Добавить в очередь на удаление","Queue for removal"))
+        restore:SetHide(not gone or s.job.installing==true)
         restore:SetDisabled(closing())
     end
     renderUpdates=function()
@@ -102,21 +128,30 @@
         for spec,s in pairs(states) do
             if not spec.offer and not removing(s) and (s.job or hasUpdate(s)) then count=count+1 end
         end
-        local jobs,downloads=pending()
-        local changed=jobs>0 or switchesChanged()
+        local jobs,downloads,onExit=pending()
+        local changed=onExit>0 or switchesChanged()
         Controls.C5MLOpen:SetText(caption..(count>0 and " ("..count..")" or ""))
         local checking=q.refresh or (q.active and q.active.check)
         Controls.C5MLRefreshLabel:SetText(checking and tr("Проверяем…","Checking…") or tr("Обновить список","Refresh list"))
         Controls.C5MLRefresh:SetDisabled(not available or not configured or checking or closing() or false)
+        local activate=next(candidates())~=nil
+        Controls.C5MLActivate:SetHide(not activate)
+        Controls.C5MLActivate:SetDisabled(closing() or q.active~=nil or q.refresh or false)
+        if activate then
+            Controls.C5MLActivate:SetOffsetVal(changed and 232 or 14,changed and 66 or 0)
+        end
         Controls.C5MLApply:SetHide(not changed)
-        Controls.C5MLUndo:SetHide(not changed)
-        Controls.C5MLApply:SetDisabled(closing() or false)
+        Controls.C5MLUndo:SetHide(not changed and jobs==0)
+        Controls.C5MLApply:SetDisabled(closing() or applying())
         Controls.C5MLUndo:SetDisabled(closing() or false)
-        Controls.C5MLClose:SetDisabled(closing() or false)
-        if jobs>0 then
-            Controls.C5MLFooter:SetText(tr("Изменений в очереди: ","Queued changes: ")..jobs..
+        Controls.C5MLClose:SetDisabled(closing() or applying())
+        if onExit>0 and activate then
+            Controls.C5MLFooter:SetText(tr("Изменений при выходе: ","Changes on exit: ")..onExit)
+        elseif onExit>0 then
+            Controls.C5MLFooter:SetText(tr("Изменений в очереди: ","Queued changes: ")..onExit..
                 tr(". Применятся при выходе из игры.",". Applied when you exit the game."))
         end
+        if q.warning then Controls.C5MLFooter:SetText(labels[q.warning] or labels.error) end
         draw(states[loader],Controls.C5MLUpdateStatus,Controls.C5MLUpdate,Controls.C5MLUpdateLabel,
              Controls.C5MLRemoveLoader,Controls.C5MLRestoreLoader,downloads)
         for i=1,rows do
@@ -130,12 +165,12 @@
                 local update=Controls["C5MLModUpdate"..i]
                 update:SetOffsetX(spec.offer and 782 or 604)
                 local hide=spec.offer==true or removing(s) or false
+                if s.job and s.job.live then Controls["C5MLToggle"..i]:SetDisabled(true) end
                 Controls["C5MLToggle"..i]:SetHide(hide)
                 Controls["C5MLToggleLabel"..i]:SetHide(hide)
                 Controls["C5MLState"..i]:SetHide(removing(s) or false)
                 if spec.offer then
-                    Controls["C5MLState"..i]:SetText(s.job and s.job.ready and tr("Готов к установке","Ready to install")
-                        or tr("Не установлен","Not installed"))
+                    Controls["C5MLState"..i]:SetText(tr("Не установлен","Not installed"))
                 elseif not removing(s) then
                     local e=entry(spec)
                     if e.next~=nil and e.next~=e.enabled then
@@ -151,36 +186,49 @@
         details=nil
         Controls.C5MLNotes:SetHide(true)
     end
-    local function dialog(s,remove)
+    local function dialog(s,remove,subscribe)
         if closing() or details or s.job then return end
-        details={item=s,remove=remove}
+        details={item=s,remove=remove,subscribe=subscribe}
         local title=s.spec.name.."  v"..tostring(s.version or s.spec.version)
         local body=(ru and s.notesRu or s.notes) or ""
-        if remove then
+        if subscribe then
+            title=tr("Установить ","Install ")..s.spec.name.."?"
+            body=tr("После установки загрузчик подпишет вас на мод в мастерской Steam, если вы ещё не подписаны. Обновлениями и удалением управляет Net Mod Loader.",
+                "After installation the loader will subscribe you to this mod in Steam Workshop if needed. Net Mod Loader manages updates and removal.")
+        elseif remove and s.spec~=loader then
+            title=tr("Удалить ","Remove ")..s.spec.name.."?"
+            body=tr("Файлы мода будут удалены сейчас. Настройки и данные сохранятся.",
+                "Mod files will be removed now. Settings and saved data will be kept.")
+            if s.spec.workshop then
+                body=body..tr(" Если есть подписка в мастерской Steam, игра отменит её.",
+                    " If you are subscribed in Steam Workshop, the game will unsubscribe you.")
+            end
+        elseif remove then
             title=tr("Удалить Net Mod Loader?","Remove Net Mod Loader?")
             body=tr("После выхода из игры загрузчик будет удалён из этой копии игры последним. Остальные сетевые моды останутся на диске, но не будут работать в этой копии до повторной установки загрузчика. Все настройки и пользовательские данные сохранятся.",
                 "After you exit, Net Mod Loader will be removed last from this installation. Other multiplayer mods will stay on disk but will stop working here until you reinstall the loader. All settings and user data will be kept.")
         end
         Controls.C5MLNotesTitle:SetText(title)
         Controls.C5MLNotesBody:SetText(body)
-        Controls.C5MLInstall:SetHide(not remove)
-        Controls.C5MLInstallLabel:SetText(tr("Удалить","Remove"))
-        Controls.C5MLDismissLabel:SetText(remove and tr("Отмена","Cancel") or tr("Назад","Back"))
+        Controls.C5MLInstall:SetHide(not remove and not subscribe)
+        Controls.C5MLInstallLabel:SetText(subscribe and tr("Установить","Install") or tr("Удалить","Remove"))
+        Controls.C5MLDismissLabel:SetText((remove or subscribe) and tr("Отмена","Cancel") or tr("Назад","Back"))
         Controls.C5MLNotes:SetHide(false)
     end
     local function send(op,target)
         local ok,result=pcall(query,op,target,ru and 1 or 0)
         return ok and result==1
     end
-    local function change(s,op)
+    local function change(s,op,subscribe)
         if not s or not s.managed or closing() or details then return false end
+        if s.job and s.job.installing then return false end
         if op==7 then
             if not s.job then return true end
         elseif s.job then return false
         elseif op==4 then
             if not configured or not hasUpdate(s) or removing(states[loader]) or (q.active and q.active.check) then return false end
         elseif s.spec.offer then return false end
-        if not send(op,s.spec.target) then
+        if not send(subscribe and 14 or op,s.spec.target) then
             Controls.C5MLFooter:SetText(tr("Не удалось изменить очередь","Could not edit queue"))
             return false
         end
@@ -193,12 +241,76 @@
             end
         else
             q.serial=q.serial+1
-            s.job={op=op,version=s.version,ready=s.state==3,serial=q.serial}
+            s.installError,s.liveError=nil,nil
+            s.job={op=op,live=canLive(s),version=s.version,ready=not s.spec.offer and s.state==3,serial=q.serial}
         end
         return true
     end
+    local function readInstalled()
+        local found=query(11,0)
+        if type(found)~="table" or found.ok~=1 or type(found.items)~="table" then return end
+        if found.workshopFilter then
+            local stats=found.workshopFilter.." reads="..found.workshopReads..
+                " subscribed="..found.workshopPresent.." errors="..found.workshopErrors
+            if found.workshopManaged then stats=stats.." managed="..found.workshopManaged end
+            if found.workshopIssue then stats=stats.." lastError="..found.workshopIssue end
+            if stats~=session.workshopStats then log("Workshop filter="..stats);session.workshopStats=stats end
+            session.workshopFilter=found.workshopFilter
+        end
+        session.live=found.live==1
+@SELECT@
+        local specs={}
+        for _,k in ipairs(list) do
+            local m=byId[k]
+            specs[#specs+1]={id=m.id,name=m.name,version=m.version,default=m.enabled~=0,problem=m.problem,target=m.target,workshop=m.workshop==1}
+        end
+        return specs,found.rejected
+    end
+    -- Merge only new or still-unloaded records. A running entry owns its original
+    -- DLL and callbacks for the whole session, even if its folder changes.
+    discover=function()
+        if not session or session.status~="done" or type(query)~="function" or session.activating or closing() then return end
+        local ok,list,rejected=pcall(readInstalled)
+        if not ok or not list then q.warning="catalog";return end
+        session.rejected=rejected
+        q.warning=nil
+        local seen,known,changed={},{},false
+        for _,spec in ipairs(list) do seen[spec.id]=spec end
+        for i=#installed,1,-1 do
+            local old=installed[i]
+            local current=seen[old.id]
+            if current then old.workshop=current.workshop end
+            if entry(old).cold and not states[old].job and (not current or old.version~=current.version or
+                old.target~=current.target or old.problem~=current.problem) then
+                session.items[old.id],states[old]=nil,nil
+                table.remove(installed,i)
+                changed=true
+            else known[old.id:lower()]=true end
+        end
+        for _,spec in ipairs(list) do
+            local id=spec.id
+            local offer=q.offers[id]
+            local prior=offer and states[offer]
+            if not known[id:lower()] and (not prior or not prior.job or change(prior,7)) then
+                if offer then q.offers[id],states[offer]=nil,nil end
+                local saved,on=pcall(function() return preference(settings(),spec) end)
+                session.items[id]={cold=true,enabled=saved and on or false,locked=spec.problem~=nil or not saved,
+                    state=spec.problem or (not saved and "storage" or (on and "inactive" or "off"))}
+                installed[#installed+1]=spec
+                init(spec)
+                log("discovered "..id.."="..entry(spec).state)
+                changed=true
+            end
+        end
+        if changed then
+            if available and configured then q.initial=true end
+            rebuild()
+        end
+        return true
+    end
+@LIVE@
     local function finish(stock)
-        if closing() then return end
+        if closing() or applying() then return end
         local jobs=pending()
         if jobs>0 and not send(8,0) then
             Controls.C5MLFooter:SetText(tr("Не удалось передать очередь. Закройте другие копии игры и повторите.","Could not submit changes. Close other copies and retry."))
@@ -218,6 +330,7 @@
     if session then session.finish=finish end
     local function poll(op)
         local a=q.active
+        if a.draining then resumeLive(a);return end
         local ok,x=pcall(query,op,a.target)
         if not ok or type(x)~="table" or (x.target and x.target~=a.target) then x={state=5} end
         if a.check then
@@ -226,11 +339,26 @@
             for spec,item in pairs(states) do
                 if item.managed then
                     local row=x.items and x.items[spec.target]
+                    if row and row.workshop~=nil then spec.workshop=row.workshop==1 end
                     item.state=row and row.state or (x.state==7 and 7 or 5)
                     item.version=row and row.version
                     if item.state==1 and item.version and item.version~="" then spec.releaseVersion=item.version end
                     item.notes,item.notesRu=row and row.notes,row and row.notesRu
                 end
+            end
+        elseif a.live then
+            if x.state~=0 then completeLive(a,x.state==4,x.workshop) end
+            return
+        elseif a.installing then
+            if x.state==0 then return end
+            a.item.job=nil
+            a.item.installError=x.state~=4
+            if x.workshop then log("Workshop install "..a.item.spec.id.." result="..x.workshop) end
+            discover()
+            if x.state==4 and not session.items[a.item.spec.id] then
+                q.warning="catalog"
+                q.offers[a.item.spec.id],states[a.item.spec]=nil,nil
+                rebuild()
             end
         elseif a.item.job==a.job then
             a.job.progress=x.progress or 0
@@ -238,6 +366,14 @@
                 a.job.ready=x.state==3
                 a.job.failed=not a.job.ready
                 if a.job.ready and a.job.version==a.item.version then a.item.state=3 end
+                if a.job.ready and a.item.spec.offer then
+                    if send(10,a.target) then
+                        a.installing,a.job.installing=true,true
+                        render()
+                        return
+                    end
+                    a.job.ready,a.job.failed=false,true
+                end
             end
         end
         if x.state~=0 then q.active=nil end
@@ -246,41 +382,59 @@
     local function advance()
         if q.active or closing() then return end
         started=true
-        if q.refresh or q.initial then
+        local first
+        for _,s in pairs(states) do
+            local j=s.job
+            if j and not j.failed and (j.live or j.op==4 and not j.ready) and
+                (not first or j.serial<first.job.serial) then first=s end
+        end
+        if q.refresh or (q.initial and not first) then
             local op=q.refresh and 2 or 1
             q.initial=false;q.refresh=false
             q.active={target=0,check=true}
             poll(op)
-            return
-        end
-        local first
-        for _,s in pairs(states) do
-            local j=s.job
-            if j and j.op==4 and not j.ready and not j.failed and (not first or j.serial<first.job.serial) then first=s end
-        end
-        if first then
+        elseif first and first.job.live and (first.job.op==5 or first.job.ready) then
+            -- Never stop a running mod from another menu or while entering a room.
+            if visible and not details then beginLive(first) end
+        elseif first then
             q.active={target=first.spec.target,item=first,job=first.job}
             poll(3)
         end
     end
     local function action(s)
         if not s or removing(s) then return end
-        if change(s,s.job and 7 or 4) then render();advance() end
+        if not s.job and s.spec.offer and s.spec.workshop and session.workshopFilter==2 then
+            dialog(s,false,true)
+        elseif change(s,s.job and 7 or 4) then render();advance() end
     end
     Controls.C5MLLoaderName:SetText(loader.name.."  v"..loader.version)
     Controls.C5MLCurrent:SetText(tr("Статус","Status"))
     Controls.C5MLAfter:SetText(tr("Управление","Actions"))
+    Controls.C5MLActivateLabel:SetText(tr("Активировать моды","Activate mods"))
+    click(Controls.C5MLActivate,function()
+        if not visible or closing() or details or q.active or q.refresh then return end
+        if not discover() then render();return end
+        local wanted=candidates()
+        if next(wanted) then
+            session.returnPage=page
+            local result=activateNew(session,wanted)
+            if result~="done" then q.warning=result end
+            log("activation="..result)
+        end
+        render()
+    end)
     Controls.C5MLApplyLabel:SetText(tr("Применить правки и выйти из игры","Apply changes and exit the game"))
     Controls.C5MLUndoLabel:SetText(tr("Отменить всё","Undo all"))
     Controls.C5MLRemoveLoaderLabel:SetText(tr("Удалить","Remove"))
     Controls.C5MLRestoreLoaderLabel:SetText(tr("Восстановить","Restore"))
     click(Controls.C5MLApply,function()
-        if not details and (pending()>0 or switchesChanged()) then finish(false) end
+        local _,_,onExit=pending()
+        if not details and (onExit>0 or switchesChanged()) then finish(false) end
     end)
     click(Controls.C5MLUndo,function()
         if details or closing() then return end
         local undo={}
-        for _,s in pairs(states) do if s.job then undo[#undo+1]=s end end
+        for _,s in pairs(states) do if s.job and not s.job.installing then undo[#undo+1]=s end end
         local ok=true
         for _,s in ipairs(undo) do if not change(s,7) then ok=false end end
         for _,spec in ipairs(installed) do
@@ -297,12 +451,19 @@
     click(Controls.C5MLRestoreLoader,function() if change(states[loader],7) then render() end end)
     click(Controls.C5MLDismiss,dismiss)
     click(Controls.C5MLInstall,function()
-        if not details or not details.remove then return end
+        if not details or not (details.remove or details.subscribe) then return end
+        local s,subscribe=details.item,details.subscribe
         dismiss()
-        if change(states[loader],6) then render() end
+        if states[s.spec]~=s then return end
+        if subscribe then
+            if change(s,4,true) then render();advance() end
+        elseif s.spec==loader then
+            if change(s,6) then render() end
+        elseif canLive(s) and change(s,5) then render();advance() end
     end)
     click(Controls.C5MLRefresh,function()
         if not available or not configured or details or closing() then return end
+        discover()
         q.refresh=true
         renderUpdates()
         advance()
@@ -318,15 +479,27 @@
             if s and s.spec.offer and hasUpdate(s) then dialog(s) end
         end)
         click(Controls["C5MLModUpdate"..row],function() action(at(row)) end)
-        click(Controls["C5MLRemove"..row],function() if change(at(row),5) then render() end end)
+        click(Controls["C5MLRemove"..row],function()
+            local s=at(row)
+            if not s or applying() then return end
+            if canLive(s) then
+                dialog(s,true)
+            elseif change(s,5) then render() end
+        end)
         click(Controls["C5MLRestore"..row],function() if change(at(row),7) then render() end end)
     end
-    render()
+    if session and session.returnPage then
+        page=session.returnPage
+        show(true)
+    else render() end
     if available then
         ContextPtr:SetUpdate(function(delta)
             elapsed=elapsed+delta
             if closing() or elapsed<(started and 0.25 or 1.5) then return end
             elapsed=0
+            pollStops()
             if q.active then poll(0) else advance() end
         end)
+    elseif type(ContextPtr.SetUpdate)=="function" then
+        ContextPtr:SetUpdate(pollStops)
     end

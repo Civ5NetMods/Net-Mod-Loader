@@ -10,6 +10,17 @@ using System.Web.Script.Serialization;
 public sealed class ReleaseInfo {
     public string product {get;set;}
     public string version {get;set;}
+    // Decimal strings preserve all bits across JavaScript and PowerShell.
+    public string workshopId {get;set;}
+    public ulong Publication(){
+        if(workshopId==null)return VersionCatalog.Builtin(product);
+        ulong id;
+        if(product==VersionCatalog.Loader || !UInt64.TryParse(workshopId,out id) ||
+           id==0 || id>Int64.MaxValue || id==VersionCatalog.LoaderPublication ||
+           id.ToString(System.Globalization.CultureInfo.InvariantCulture)!=workshopId)
+            throw new InvalidDataException("Invalid Workshop publication for "+product);
+        return id;
+    }
     public string releaseVersion {get;set;}
     public string DisplayVersion(){return releaseVersion??version;}
     public string sha256 {get;set;}
@@ -20,6 +31,7 @@ public sealed class ReleaseInfo {
         ModulePackage.VerifySignature(body,sig,publicKey);
         var x=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=3}.Deserialize<ReleaseInfo>(new UTF8Encoding(false,true).GetString(body));
         if(x==null || x.product!=(module??"NetModLoader"))throw new InvalidDataException();
+        x.Publication();
         int number;
         if(module==null ? !Regex.IsMatch(x.version??"", @"\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z")
             : !Int32.TryParse(x.version,out number) || number<1 || number.ToString()!=x.version)throw new InvalidDataException();
@@ -39,6 +51,7 @@ public sealed class ReleaseInfo {
 public sealed class SignedRecord {
     public string body {get;set;}
     public string signature {get;set;}
+    public string workshop {get;set;}
     public SignedRecord(){}
     public SignedRecord(byte[] data,byte[] sig){
         body=new UTF8Encoding(false,true).GetString(data);
@@ -54,6 +67,39 @@ public static class VersionCatalog {
     static JavaScriptSerializer Json(){return new JavaScriptSerializer{MaxJsonLength=Limit,RecursionLimit=5};}
     static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid versions.json");}
 
+    public const ulong LoaderPublication=3858250019UL;
+    // The first published catalog predates workshopId. Keep this identity reserved.
+    public static ulong Builtin(string product){return product=="HostGuard"?3858250185UL:0;}
+    internal static ulong Publication(Dictionary<string,ReleaseInfo> entries,string product){
+        ReleaseInfo x;
+        return entries.TryGetValue(product,out x) && x.product==product?x.Publication():Builtin(product);
+    }
+
+    // Compact signed copy of the exact mappings for the x86 reader. Never parse
+    // JSON in the game. A module record cannot authorize a different publication.
+    public static byte[] WorkshopIndex(IEnumerable<ReleaseInfo> entries){
+        var ids=new SortedDictionary<string,ulong>(StringComparer.Ordinal);
+        ids.Add("HostGuard",Builtin("HostGuard"));
+        foreach(var x in entries){
+            ulong item=x.Publication();
+            if(item==0)continue;
+            Require(Regex.IsMatch(x.product??"",@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z") &&
+                !String.Equals(x.product,Loader,StringComparison.OrdinalIgnoreCase));
+            if(String.Equals(x.product,"HostGuard",StringComparison.OrdinalIgnoreCase))
+                Require(x.product=="HostGuard" && item==Builtin(x.product));
+            ids[x.product]=item;
+        }
+        Require(ids.Count<=129 && ids.Values.Distinct().Count()==ids.Count);
+        using(var stream=new MemoryStream())
+        using(var w=new BinaryWriter(stream)){
+            w.Write(Encoding.ASCII.GetBytes("NMW1"));
+            foreach(var pair in ids){
+                w.Write(Encoding.ASCII.GetBytes(pair.Key.PadRight(32,'\0')));
+                w.Write(pair.Value);
+            }
+            return stream.ToArray();
+        }
+    }
     static Dictionary<string,ReleaseInfo> Validate(SignedRecord[] rows,string updates,string modules){
         Require(rows!=null && rows.Length>=1 && rows.Length<=129 && updates!=modules);
         var entries=new Dictionary<string,ReleaseInfo>(StringComparer.OrdinalIgnoreCase);
@@ -74,18 +120,33 @@ public static class VersionCatalog {
         return entries;
     }
     public static Dictionary<string,ReleaseInfo> Verify(byte[] file,string updates,string modules){
+        byte[] index;
+        return Verify(file,updates,modules,out index);
+    }
+    internal static Dictionary<string,ReleaseInfo> Verify(byte[] file,string updates,string modules,out byte[] index){
+        index=null;
         try{
             Require(file!=null && file.Length>0 && file.Length<=Limit);
             var wrapper=Json().Deserialize<SignedRecord>(new UTF8Encoding(false,true).GetString(file));
             Require(wrapper!=null && wrapper.body!=null && wrapper.signature!=null);
             ModulePackage.VerifySignature(wrapper.Bytes(),wrapper.Signature(),updates,Limit);
-            return Validate(Json().Deserialize<SignedRecord[]>(wrapper.body),updates,modules);
+            var entries=Validate(Json().Deserialize<SignedRecord[]>(wrapper.body),updates,modules);
+            var expected=WorkshopIndex(entries.Values);
+            if(wrapper.workshop!=null){
+                index=Convert.FromBase64String(wrapper.workshop);
+                Require(index.Length==expected.Length+64 && expected.SequenceEqual(index.Take(expected.Length)));
+                ModulePackage.VerifySignature(expected,index.Skip(expected.Length).ToArray(),updates);
+            }else Require(entries.Values.All(x=>x.workshopId==null));
+            return entries;
         }catch(InvalidDataException){throw;}
         catch(Exception e){throw new InvalidDataException("Invalid versions.json",e);}
     }
     internal static byte[] Sign(SignedRecord[] rows,ECDsaCng key){
         var bytes=Encoding.UTF8.GetBytes(Json().Serialize(rows));
-        return Encoding.UTF8.GetBytes(Json().Serialize(new SignedRecord(bytes,key.SignData(bytes))));
+        var wrapper=new SignedRecord(bytes,key.SignData(bytes));
+        var index=WorkshopIndex(rows.Select(r=>Json().Deserialize<ReleaseInfo>(r.body)));
+        wrapper.workshop=Convert.ToBase64String(index.Concat(key.SignData(index)).ToArray());
+        return Encoding.UTF8.GetBytes(Json().Serialize(wrapper));
     }
     // Release preparation replaces only the supplied products. All other signed
     // records are carried over verbatim, so their archives need not be present.
@@ -115,6 +176,8 @@ public static class VersionCatalog {
             using(var f=File.OpenRead(path))Require(info.Valid(f));
             ReleaseInfo old;
             if(entries.TryGetValue(id,out old)){
+                if(old.Publication()!=0 && old.Publication()!=info.Publication())
+                    throw new InvalidDataException("Workshop publication changed or missing for "+id);
                 int order=setup?new Version(info.version).CompareTo(new Version(old.version)):
                     Int32.Parse(info.version).CompareTo(Int32.Parse(old.version));
                 if(old.releaseVersion!=null && (info.releaseVersion==null ||

@@ -94,6 +94,25 @@ static class UpdateTests {
                 var raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(mod));
                 var host=new SignedRecord(raw,modules.SignData(raw));
                 catalog=VersionCatalog.Sign(new[]{loader,host},key);
+                var serializer=new JavaScriptSerializer();
+                Func<string,SignedRecord> signPublication=id=>{
+                    var item=new ReleaseInfo{product="SecondMod",workshopId=id,version="1",size=5,
+                        sha256=meta.sha256,notes="Test",notesRu="Тест"};
+                    var data=Encoding.UTF8.GetBytes(serializer.Serialize(item));
+                    return new SignedRecord(data,modules.SignData(data));
+                };
+                foreach(string bad in new[]{"0","01","-1"," 2","3858250019","3858250185","9223372036854775808"})
+                    Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,host,signPublication(bad)},key),pub,pin));
+                var ok=VersionCatalog.Sign(new[]{loader,host,signPublication("8589934634")},key);
+                Check(VersionCatalog.Verify(ok,pub,pin)["SecondMod"].Publication()==8589934634UL,"64-bit publication");
+                var wrapper=serializer.Deserialize<SignedRecord>(Encoding.UTF8.GetString(ok));
+                Action rejectIndex=()=>Reject<InvalidDataException>(()=>VersionCatalog.Verify(Encoding.UTF8.GetBytes(serializer.Serialize(wrapper)),pub,pin));
+                var brokenIndex=Convert.FromBase64String(wrapper.workshop);
+                brokenIndex[brokenIndex.Length-1]^=1;
+                wrapper.workshop=Convert.ToBase64String(brokenIndex);rejectIndex();
+                wrapper.workshop=serializer.Deserialize<SignedRecord>(Encoding.UTF8.GetString(catalog)).workshop;rejectIndex();
+                wrapper.workshop=null;rejectIndex();
+                Console.WriteLine("PASS invalid, duplicate, loader, tampered, swapped and missing Workshop IDs");
                 Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,host},modules),pub,pin));
                 Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,new SignedRecord(raw,key.SignData(raw))},key),pub,pin));
                 Reject<InvalidDataException>(()=>VersionCatalog.Verify(VersionCatalog.Sign(new[]{loader,host,host},key),pub,pin));

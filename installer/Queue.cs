@@ -14,6 +14,7 @@ static partial class Worker {
     internal sealed class Job {
         internal string Id,Version,Digest;
         internal int Op,Installed;
+        internal bool Subscribe;
         internal bool Loader {get{return Id.Length==0;}}
         internal bool Remove {get{return Op==5||Op==6;}}
         internal int Order {get{return Loader?3:Remove?0:Installed>0?1:2;}}
@@ -33,6 +34,11 @@ static partial class Worker {
             int p=32+i*120;
             var job=new Job{Op=view.ReadInt32(p),Installed=view.ReadInt32(p+4),Id=ReadText(view,p+8,32),
                 Version=ReadText(view,p+40,16),Digest=ReadText(view,p+56,64)};
+            if(job.Op==14){
+                if(job.Installed!=0 || job.Loader)throw new InvalidDataException();
+                job.Op=4;
+                job.Subscribe=true;
+            }
             if(!seen.Add(job.Id)||job.Installed<0||
                (job.Loader?job.Installed!=0:!Regex.IsMatch(job.Id,@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z")||
                  String.Equals(job.Id,VersionCatalog.Loader,StringComparison.OrdinalIgnoreCase))||
@@ -43,7 +49,7 @@ static partial class Worker {
         if(jobs.Any(x=>x.Op==6)&&jobs.Any(x=>!x.Remove))throw new InvalidDataException();
         return jobs.OrderBy(j=>j.Order).ToArray();
     }
-    static ReleaseFeed LocalFeed(){
+    internal static ReleaseFeed LocalFeed(){
         if(String.IsNullOrEmpty(Channel.Repo))throw new InvalidDataException();
         string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NetModLoader","Updates");
         return new ReleaseFeed(root,Channel.Repo,Channel.Public,Channel.Modules,Update.Fetch);
@@ -98,12 +104,13 @@ static partial class Worker {
     }
     internal sealed class Summary {
         internal readonly List<string> Added=new List<string>(),Changed=new List<string>(),
-            Deleted=new List<string>(),Failed=new List<string>();
+            Deleted=new List<string>(),Failed=new List<string>(),WorkshopWarnings=new List<string>();
         internal string Text(){
             var lines=new List<string>();
             if(Added.Count>0)lines.Add(Engine.T("Установлены: ","Installed: ")+String.Join(", ",Added));
             if(Changed.Count>0)lines.Add(Engine.T("Обновлены: ","Updated: ")+String.Join(", ",Changed));
             if(Deleted.Count>0)lines.Add(Engine.T("Удалены: ","Removed: ")+String.Join(", ",Deleted));
+            if(WorkshopWarnings.Count>0)lines.Add(Engine.T("Steam не подтвердил изменение подписки: ","Steam did not confirm the subscription change: ")+String.Join(", ",WorkshopWarnings));
             if(Failed.Count>0)lines.Add(Engine.T("Не выполнено:\n","Failed:\n")+String.Join("\n",Failed));
             return String.Join("\n\n",lines);
         }
@@ -142,13 +149,16 @@ static partial class Worker {
         }
     }
     internal static Summary ApplyQueue(Job[] jobs,Plan plan,string backup,string backups,string pin,
-        Func<ReleaseFeed> source,Action<string,int> progress,Action check){
+        Func<ReleaseFeed> source,Action<string,int> progress,Action check,
+        Func<string,WorkshopSubscription.Result> unsubscribe=null,
+        Func<ulong,WorkshopSubscription.Result> subscribe=null){
         ReleaseFeed feed=null;
         int n=0,done=0;
         var packages=new Dictionary<Job,ModulePackage>();
         var catalogs=new Dictionary<string,Dictionary<string,ReleaseInfo>>();
         var updates=new Dictionary<Job,Update>();
-        return Execute(jobs,job=>{
+        var warnings=new List<string>();
+        var result=Execute(jobs,job=>{
             string label=(++n)+" / "+jobs.Length+"   "+job.Name;
             progress(Engine.T("Проверка  ","Checking  ")+label,0);
             check();
@@ -162,6 +172,8 @@ static partial class Worker {
             if(feed==null)feed=source();
             Dictionary<string,ReleaseInfo> entries;
             if(!catalogs.TryGetValue(job.Digest,out entries))catalogs.Add(job.Digest,entries=feed.Pinned(job.Digest));
+            if(job.Subscribe && (job.Loader || job.Installed!=0 || VersionCatalog.Publication(entries,job.Id)==0))
+                throw new InvalidDataException();
             var u=new Update(feed,job.Loader?Engine.Release:job.Installed.ToString(),job.Loader?null:job.Id);
             // Ready packages are reused. Incomplete downloads have no cache file.
             int state=u.Run(3,job.Version,p=>progress(Engine.T("Скачивание  ","Downloading  ")+label+"   "+p+"%",p),
@@ -185,17 +197,25 @@ static partial class Worker {
                 }
             };
             if(job.Op==6)FinishRemoval(plan,backups,backup,()=>true);
-            else if(job.Op==5)write(null);
+            else if(job.Op==5){
+                write(null);
+                if(unsubscribe!=null && unsubscribe(job.Id)==WorkshopSubscription.Result.Unknown)
+                    warnings.Add(job.Name);
+            }
             else{
                 var update=updates[job];
                 var entries=catalogs[job.Digest];
                 if(update.Run(4,job.Version,null,x=>{},path=>RunSetup(path,plan,backup),
                     package,write,entries)!=4)throw new InvalidDataException();
+                if(job.Subscribe && !job.Loader && job.Installed==0 && subscribe!=null &&
+                   subscribe(VersionCatalog.Publication(entries,job.Id))==WorkshopSubscription.Result.Unknown)warnings.Add(job.Name);
                 // Apply returned, or setup exited successfully and the verification handle is closed.
                 update.Discard(entries[job.Loader?VersionCatalog.Loader:job.Id]);
             }
             progress(job.Name,100);
         });
+        result.WorkshopWarnings.AddRange(warnings);
+        return result;
     }
     static void WaitForDownload(int pid,Plan plan){
         if(pid<=0)return;
@@ -224,10 +244,12 @@ static partial class Worker {
                     label.Text=Engine.T("Подготовка изменений…","Preparing changes…");
                     var result=await Task.Run(()=>{
                         if(backup!=null)WaitForDownload(downloader,plan);
-                        return ApplyQueue(jobs,plan,backup,LoaderBackups,Channel.Modules,LocalFeed,progress,()=>CheckGames(-1));
+                        return ApplyQueue(jobs,plan,backup,LoaderBackups,Channel.Modules,LocalFeed,progress,()=>CheckGames(-1),
+                            id=>WorkshopSubscription.AfterRemoval(plan.Game,id),
+                            publication=>WorkshopSubscription.AfterInstall(plan.Game,publication));
                     });
                     form.Hide();
-                    Notify(result.Text(),result.Failed.Count==0);
+                    Notify(result.Text(),result.Failed.Count==0 && result.WorkshopWarnings.Count==0);
                 }catch(Exception e){Notify(Reason(e),false);}
                 finally{finished=true;form.Close();}
             };

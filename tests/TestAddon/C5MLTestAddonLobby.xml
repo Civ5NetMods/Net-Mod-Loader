@@ -1,0 +1,14 @@
+<Context Name="C5MLTestAddonLobby">
+  <Instance Name="TestAddonAction">
+    <GridButton ID="TestAddonButton" Style="SmallButton" Anchor="L,B" Size="125,32">
+      <Label ID="TestAddonCaption" Anchor="C,C" Font="TwCenMT18" FontStyle="Shadow" ColorSet="Beige_Black_Alpha" String="Test Addon"/>
+    </GridButton>
+  </Instance>
+  <Box ID="TestAddonMessage" Anchor="C,C" Size="420,126" Color="13,25,38,255" Hidden="1" ConsumeMouse="1">
+    <Grid Style="Grid9Frame" Anchor="C,C" Size="420,126"/>
+    <Label ID="TestAddonResult" Anchor="C,T" Offset="0,25" Font="TwCenMT22" ColorSet="Beige_Black_Alpha" FontStyle="Shadow" String=""/>
+    <GridButton ID="TestAddonClose" Style="SmallButton" Anchor="C,B" Offset="0,16" Size="120,32">
+      <Label Anchor="C,C" Font="TwCenMT18" ColorSet="Beige_Black_Alpha" FontStyle="Shadow" String="OK"/>
+    </GridButton>
+  </Box>
+</Context>

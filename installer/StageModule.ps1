@@ -5,6 +5,7 @@ param(
  [Parameter(Mandatory)][string]$Notes,
  [Parameter(Mandatory)][string]$NotesRu,
  [ValidatePattern('\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z')][string]$ReleaseVersion,
+ [ValidatePattern('\A[1-9][0-9]{0,18}\z')][string]$WorkshopId,
  [switch]$Release
 )
 $ErrorActionPreference='Stop'
@@ -26,8 +27,10 @@ try{
  try{$hash=[BitConverter]::ToString($sha.ComputeHash($zip)).Replace('-','')}finally{$sha.Dispose()}
  $meta=[ordered]@{product=$Id;version=[string]$version;size=$zip.Length;sha256=$hash;notes=$Notes;notesRu=$NotesRu}
  if($ReleaseVersion){$meta.releaseVersion=$ReleaseVersion}
+ if($WorkshopId){$meta.workshopId=$WorkshopId}
  $bytes=[Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Compress))
  $sig=$key.SignData($bytes)
+ $null=[ReleaseInfo]::Verify($bytes,$sig,$pin,$Id)
  if($sig.Length -ne 64 -or !$key.VerifyData($bytes,$sig)){throw 'Invalid signature'}
 }finally{$key.Dispose()}
 $parent=Join-Path $file.DirectoryName $Id

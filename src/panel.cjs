@@ -55,6 +55,7 @@ module.exports = function panel(rows) {
     button('Refresh',146,0,184,'RefreshLabel','L,B'),
     button('Undo',338,0,172,'UndoLabel','L,B'),
     button('Apply',14,0,378,'ApplyLabel','R,B'),
+    button('Activate',14,0,228,'ActivateLabel','R,B'),
     '</Box>','</Grid>','</Container>');
   lines.splice(-1,0,
     '<Container ID="C5MLNotes" Anchor="C,C" Size="Full,Full" Hidden="1">',

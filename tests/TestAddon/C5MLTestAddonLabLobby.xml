@@ -1,0 +1,21 @@
+<Context Name="C5MLTestAddonLabLobby">
+  <Instance Name="LabAction">
+    <GridButton ID="LabButton" Style="SmallButton" Anchor="L,B" Size="125,32">
+      <Label ID="LabCaption" Anchor="C,C" Font="TwCenMT18" FontStyle="Shadow" ColorSet="Beige_Black_Alpha" String="Test Addon"/>
+    </GridButton>
+  </Instance>
+  <Box ID="LabMessage" Anchor="C,C" Size="514,158" Color="13,25,38,255" Hidden="1" ConsumeMouse="1">
+    <Grid Style="Grid9Frame" Anchor="C,C" Size="514,158"/>
+    <Label Anchor="C,T" Offset="0,18" Font="TwCenMT18" ColorSet="Beige_Black_Alpha" String="Test Addon"/>
+    <Label ID="LabResult" Anchor="C,T" Offset="0,53" Font="TwCenMT22" ColorSet="Beige_Black_Alpha" FontStyle="Shadow" String=""/>
+    <GridButton ID="LabPower" Style="SmallButton" Anchor="L,B" Offset="22,20" Size="182,32">
+      <Label ID="LabPowerLabel" Anchor="C,C" Font="TwCenMT18" FontStyle="Shadow" ColorSet="Beige_Black_Alpha" String=""/>
+    </GridButton>
+    <GridButton ID="LabPing" Style="SmallButton" Anchor="L,B" Offset="214,20" Size="134,32">
+      <Label ID="LabPingLabel" Anchor="C,C" Font="TwCenMT18" FontStyle="Shadow" ColorSet="Beige_Black_Alpha" String=""/>
+    </GridButton>
+    <GridButton ID="LabClose" Style="SmallButton" Anchor="L,B" Offset="358,20" Size="134,32">
+      <Label ID="LabCloseLabel" Anchor="C,C" Font="TwCenMT18" FontStyle="Shadow" ColorSet="Beige_Black_Alpha" String=""/>
+    </GridButton>
+  </Box>
+</Context>

@@ -27,7 +27,11 @@ $manifest=[IO.File]::ReadAllText("$PSScriptRoot\manifest.xml").Replace('@VERSION
 $worker="$out\C5MLUpdate.exe"
 node .\payload.cjs $out $Release.IsPresent worker
 if($LASTEXITCODE){throw 'Worker templates generation failed'}
-& "$fx\csc.exe" /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs Queue.cs ModulePackage.cs VersionCatalog.cs WorkshopUpdate.cs Engine.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
+$catalogResource=@()
+if($Release -and (Test-Path -LiteralPath "$project\versions.json")){
+ $catalogResource=@("/resource:$project\versions.json,versions.json")
+}
+& "$fx\csc.exe" @catalogResource /nologo /target:winexe /warnaserror+ /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/out:$worker" Update.cs Queue.cs WorkshopSubscription.cs ModulePackage.cs VersionCatalog.cs WorkshopUpdate.cs Engine.cs Install.cs "$project\src\ScreenEdits.cs" "$out\WorkerPayload.cs" "$out\Channel.cs"
 if($LASTEXITCODE){throw 'Update worker compilation failed'}
 & "$project\src\Compile.ps1" -Worker $worker -Release:$Release
 node .\payload.cjs $out $Release.IsPresent
@@ -64,7 +68,7 @@ $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$exe.sha256","$hash  $name"+[Environment]::NewLine,[Text.Encoding]::ASCII)
 Write-Output "$exe $hash"
 if($Test){
- & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs Queue.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs" "$project\tests\WorkshopTests.cs"
+ & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs Queue.cs WorkshopSubscription.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs" "$project\tests\WorkshopTests.cs"
  if($LASTEXITCODE){throw 'Tests compilation failed'}
  & "$out\Tests.exe" $Game $out
  if($LASTEXITCODE){throw 'Tests failed'}

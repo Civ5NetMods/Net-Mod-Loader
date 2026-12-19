@@ -28,7 +28,13 @@ const channel=require('./channel.json');
 const removal=process.argv[4]==='worker';
 items.worker=removal?Buffer.alloc(0):fs.readFileSync(path.join(out,'C5MLUpdate.exe'));
 items.catalog=removal?Buffer.alloc(0):fs.readFileSync(path.join(out,'native/C5MLCatalog.dll'));
+// Use the very same selection rules for discovery and activation. Keep the
+// existing shared Action.lua byte-identical across installations.
+const selection=action.match(/^local list,byId=[\s\S]*?^table\.sort\(list\)$/m);
+assert(selection,'catalog selection');
 const updates=fs.readFileSync(path.join(__dirname,'Updates.lua'),'utf8').replace(/\r\n/g,'\n')
+    .replace('@LIVE@',()=>fs.readFileSync(path.join(__dirname,'Live.lua'),'utf8').replace(/\r\n/g,'\n'))
+    .replace('@SELECT@',()=>selection[0].split('\n').map(line=>'        '+line).join('\n'))
     .replace('@CONFIGURED@',String(process.argv[3]==='True' && !!channel.repository)).replace('@VERSION@',channel.version);
 const handler='    ContextPtr:SetInputHandler(function(msg,code)';
 assert.equal(items['MainMenu.lua'].split(handler).length,2);

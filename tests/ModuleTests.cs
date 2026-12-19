@@ -63,13 +63,21 @@ static class ModuleTests {
             view.Write(32,5);view.Write(36,1);view.WriteArray(40,Utf("HostGuard"),0,9);
             Reject(()=>Worker.ReadJobs(view));
             view.Write(0,258);Reject(()=>Worker.ReadJobs(view));
+            view.Write(0,1);view.Write(32,14);view.Write(36,0);
+            view.WriteArray(72,Utf("1.0.0"),0,5);
+            view.WriteArray(88,Utf(new string('A',64)),0,64);
+            var consent=Worker.ReadJobs(view).Single();
+            Check(consent.Subscribe && consent.Op==4 && consent.Id=="HostGuard","subscribe on queued first install");
+            view.Write(36,1);Reject(()=>Worker.ReadJobs(view));
+            view.Write(36,0);view.Write(32,4);
+            Check(!Worker.ReadJobs(view).Single().Subscribe,"no consent inferred from install");
         }
         var first=Zip(before);
         var second=Zip(after,"Host Guard (v 1)");
         var sample=Package(key,"SampleMod",1);
         var another=Zip(sample);
         Func<string,byte[],int,SignedRecord> sign=(id,bytes,v)=>{
-            var meta=new ReleaseInfo{product=id,version=v.ToString(),releaseVersion="1.0."+(v-1),size=bytes.Length,
+            var meta=new ReleaseInfo{product=id,workshopId=id=="SampleMod"?"8589934634":null,version=v.ToString(),releaseVersion="1.0."+(v-1),size=bytes.Length,
                 sha256=Engine.Sha(bytes),notes="Changes",notesRu="Изменения"};
             var raw=Utf(new JavaScriptSerializer().Serialize(meta));
             return new SignedRecord(raw,key.SignData(raw));
@@ -86,6 +94,13 @@ static class ModuleTests {
             return url.Contains("v1.0.1/")?second:first;
         });
         feed.Load(true);
+        string indexPath=Path.Combine(feed.Root,"workshop.bin");
+        var index=File.ReadAllBytes(indexPath);
+        Check(index.Length==148 && Encoding.ASCII.GetString(index,0,4)=="NMW1" &&
+            BitConverter.ToUInt64(index,76)==8589934634UL,"signed Workshop index with two publications");
+        File.SetLastWriteTimeUtc(feed.Cache,DateTime.UtcNow.AddDays(-3));
+        Check(feed.CachedPublication("SampleMod")==8589934634UL && feed.CachedPublication("NetModLoader")==0 &&
+              feed.CachedPublication("OtherMod")==0,"offline Workshop mapping");
         var x=new Worker.Job{Id=a.Id,Op=4,Version="1.0.0",Digest=feed.Snapshot};
         var y=new Worker.Job{Id=b.Id,Op=4,Version="1.0.0",Digest=feed.Snapshot};
         catalog=VersionCatalog.Sign(new[]{setup,sign("HostGuard",second,2)},updates);
@@ -93,7 +108,14 @@ static class ModuleTests {
         var plan=new Plan{Profile=docs};
         string host=Path.Combine(docs,@"MODS\Host Guard (v 1)"),other=Path.Combine(docs,@"MODS\Sample Network Mod (v 1)");
         Func<Worker.Job[],Worker.Summary> run=jobs=>Worker.ApplyQueue(jobs,plan,null,backup,pin,()=>feed,(label,value)=>{},()=>{});
-        Check(run(new[]{x,y}).Added.Count==2&&downloads==2,"two pinned installs after exit");
+        Check(feed.CachedPublication("SampleMod")==0 && File.ReadAllBytes(indexPath).Length==108,"catalog refresh");
+        ulong subscribed=0;
+        y.Subscribe=true;
+        var added=Worker.ApplyQueue(new[]{x,y},plan,null,backup,pin,()=>feed,(label,value)=>{},()=>{},null,
+            item=>{Check(Directory.Exists(other),"subscribe before commit");subscribed=item;return WorkshopSubscription.Result.Added;});
+        Check(added.Added.Count==2 && downloads==2 && subscribed==8589934634UL,"pinned install and second publication");
+        y.Subscribe=false;
+        Console.WriteLine("PASS signed Workshop index, offline, refresh, pinned install consent for second mod");
         Match(host,before);Match(other,sample);
         Check(!Directory.Exists(Path.Combine(feed.Root,Engine.Sha(first))) &&
             !Directory.Exists(Path.Combine(feed.Root,Engine.Sha(another))),"clean successful installs");
@@ -118,11 +140,111 @@ static class ModuleTests {
         Match(host,after);
         Check(!Directory.Exists(Path.Combine(docs,@"MODS\Host Guard (v 2)")),"no duplicate on upgrade");
         a.Installed=2;
-        report=run(new[]{a,b});
+        var requested=new List<string>();
+        report=Worker.ApplyQueue(new[]{a,b},plan,null,backup,pin,()=>feed,(label,value)=>{},()=>{},id=>{
+            Check(!Directory.Exists(id==a.Id?host:other),"Steam before file removal");
+            requested.Add(id);
+            return id==a.Id?WorkshopSubscription.Result.Unknown:WorkshopSubscription.Result.Unmanaged;
+        });
+        Check(requested.Count==2 && report.WorkshopWarnings.Count==1 && report.Failed.Count==0,"Steam warning independent from local removal");
         Check(report.Deleted.Count==2&&!Directory.Exists(host)&&!Directory.Exists(other),"two real removals");
+        var u=new Update(feed,"0",a.Id);
+        var fresh=new ModulePackage(a.Id,0,pin,docs,backup);
+        Check(u.Run(3,x.Version,p=>{},r=>{},null,fresh,null,feed.Pinned(x.Digest))==3,"download for live install");
+        Func<string,int> install=id=>Worker.InstallNew(feed,x.Digest,id,x.Version,pin,docs,()=>{});
+        Reject(()=>install(""));
+        Reject(()=>install(VersionCatalog.Loader));
+        Reject(()=>Worker.InstallNew(feed,x.Digest,a.Id,x.Version,pin,docs,()=>{throw new InvalidDataException();}));
+        Check(!Directory.Exists(host),"no write on failure");
+        Directory.CreateDirectory(host);
+        string keep=Path.Combine(host,"keep");
+        File.WriteAllText(keep,"existing");
+        Reject(()=>install(a.Id));
+        Check(File.ReadAllText(keep)=="existing","never overwrite existing directory");
+        File.Delete(keep);
+        Check(install(a.Id)==4,"live install from pinned verified package");
+        Match(host,before);
+        Check(!Directory.Exists(Path.Combine(feed.Root,Engine.Sha(first))) &&
+            !Directory.GetDirectories(docs,".c5ml-*").Any(),"clean archive and stage");
+        Check(u.Run(3,x.Version,p=>{},r=>{},null,fresh,null,feed.Pinned(x.Digest))==3,"download again");
+        Reject(()=>install(a.Id));
+        Match(host,before);
+        var current=new ModulePackage(a.Id,1,pin,docs,backup);
+        var live=new Update(feed,"1",a.Id);
+        Check(live.Run(3,upgrade.Version,p=>{},r=>{},null,current,null,feed.Pinned(upgrade.Digest))==3,"download signed revision");
+        Func<int,int,int> apply=(op,v)=>Worker.ApplyLive(op,feed,upgrade.Digest,a.Id,upgrade.Version,v,pin,docs,backup,()=>{});
+        Reject(()=>apply(5,0));
+        Reject(()=>apply(6,0));
+        Reject(()=>Worker.ApplyLive(6,null,null,VersionCatalog.Loader,null,1,pin,docs,backup,()=>{}));
+        Reject(()=>Worker.ApplyLive(5,feed,upgrade.Digest,a.Id,upgrade.Version,1,pin,docs,backup,()=>{throw new InvalidDataException();}));
+        Match(host,before);
+        using(var locked=File.Open(dll,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            bool failed=false;
+            try{apply(5,1);}catch(IOException){failed=true;}
+            Check(failed && File.Exists(zip),"locked live module was replaced or download discarded");
+        }
+        Match(host,before);
+        Check(apply(5,1)==4 && !File.Exists(zip),"live update");
+        Match(host,after);
+        Reject(()=>apply(6,1));
+        Match(host,after);
+        File.WriteAllText(keep,"private");
+        Check(Worker.ApplyLive(6,null,null,a.Id,null,2,pin,docs,backup,()=>{})==4,"offline live removal");
+        Check(File.ReadAllText(keep)=="private" && Directory.GetFiles(host).Length==1,"only package files removed");
+        File.Delete(keep);
+        Check(install(a.Id)==4,"reinstall after live removal");
+        Match(host,before);
+        Console.WriteLine("PASS live install, update, lock rollback, stale revision, offline removal and reinstall");
         Console.WriteLine("PASS queue, exit gate, loader last, signed snapshots, offline retry, batch installs and removals");
     }
+    static void Subscriptions(){
+        const ulong guard=3858250185UL,loader=3858250019UL;
+        var list=new HashSet<ulong>{loader};
+        int calls=0;
+        Action<ulong> add=x=>{calls++;list.Add(x);};
+        Check(WorkshopSubscription.Change(VersionCatalog.Builtin("OtherMod"),list.Contains,add,ms=>{},true)==WorkshopSubscription.Result.Unmanaged &&
+            calls==0,"no subscription for unknown ID");
+        Check(WorkshopSubscription.Change(guard,list.Contains,add,ms=>{},true)==WorkshopSubscription.Result.Added &&
+            calls==1 && list.SetEquals(new[]{guard,loader}),"subscribe after successful first install");
+        Check(WorkshopSubscription.Change(guard,list.Contains,add,ms=>{},true)==WorkshopSubscription.Result.Present &&
+            calls==1,"do not repeat subscription");
+        list.Remove(guard);calls=0;
+        Action<ulong> remove=x=>{calls++;list.Remove(x);};
+        Check(WorkshopSubscription.Change(guard,list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Absent && calls==0,"absent");
+        list.Add(guard);
+        Check(WorkshopSubscription.Change(VersionCatalog.Builtin("OtherMod"),list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Unmanaged && calls==0,"unknown module");
+        Check(WorkshopSubscription.Change(guard,x=>{throw new IOException();},remove,ms=>{})==WorkshopSubscription.Result.Unknown && calls==0,"Steam offline");
+        Check(WorkshopSubscription.Change(guard,list.Contains,x=>{},ms=>{})==WorkshopSubscription.Result.Unknown,"missing confirmation");
+        Check(WorkshopSubscription.Change(guard,list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Removed &&
+            calls==1 && list.SetEquals(new[]{loader}),"exact subscription removed without a Civ V link");
+        Check(WorkshopSubscription.Change(guard,list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Absent && calls==1,"idempotent");
+        int reads=0,sends=0,pauses=0;
+        var delayed=WorkshopSubscription.Change(guard,item=>++reads<4,
+            item=>sends++,ms=>pauses++);
+        Check(delayed==WorkshopSubscription.Result.Removed && sends==1 && reads==4 && pauses==2,
+            "stale Steam list after unsubscribe");
+        reads=sends=0;
+        var lost=WorkshopSubscription.Change(guard,item=>{
+            if(++reads==2)throw new IOException();
+            return reads==1;
+        },item=>{sends++;throw new TimeoutException();},ms=>{});
+        Check(lost==WorkshopSubscription.Result.Removed && sends==1 && reads==3,"lost Steam reply");
+        reads=sends=0;
+        var stale=WorkshopSubscription.Change(guard,item=>{reads++;return true;},item=>sends++,ms=>{});
+        Check(stale==WorkshopSubscription.Result.Unknown && sends==1 && reads==6,"bounded confirmation without resending");
+        Func<uint,byte[]> page=start=>{
+            var bytes=new byte[616];
+            bytes[0]=1;bytes[4]=1;bytes[8]=2;
+            BitConverter.GetBytes(start==0?loader:guard).CopyTo(bytes,16);
+            return bytes;
+        };
+        Check(WorkshopSubscription.Contains(guard,page) && !WorkshopSubscription.Contains(42,page),"pagination");
+        Reject(()=>WorkshopSubscription.Contains(guard,start=>new byte[616]));
+        Reject(()=>WorkshopSubscription.Contains(guard,start=>{var data=page(start);data[4]=0;return data;}));
+        Console.WriteLine("PASS Steam subscription without Civ V link, absent, offline, delayed list, lost callback, single request, pagination");
+    }
     public static void Run(string root){
+        Subscriptions();
         string docs=Path.Combine(root,"ModuleProfile"),mods=Path.Combine(docs,"MODS"),
             folder=Path.Combine(mods,"Renamed package"),backup=Path.Combine(root,"ModuleBackups"),
             user=Path.Combine(docs,"ModUserData"),cache=Path.Combine(root,"ModuleCache");

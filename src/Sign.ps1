@@ -37,7 +37,7 @@ function Open-LabSigner {
  try{$ec=[Security.Cryptography.ECDsaCng]::new($key);$ec.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256;return $ec}
  finally{$key.Dispose()}
 }
-function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Version,[int]$Api=1,[bool]$Enabled=$true,[string]$Method='',[int]$Expected=0,[switch]$Release){
+function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Version,[int]$Api=1,[bool]$Enabled=$true,[string]$Method='',[int]$Expected=0,[switch]$Release,[switch]$Managed){
  if($Id -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,30}$' -or $Name -cnotmatch '^[A-Za-z0-9 ._-]{1,47}$' -or ($Method -and $Method -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,46}$') -or $Version -lt 1 -or $Api -lt 1 -or $Api -gt 65535){throw 'Invalid metadata'}
  $names=@("Civ5$Id.dll","C5ML$($Id)Session.lua","C5ML$($Id)Session.xml","C5ML$($Id)Lobby.lua","C5ML$($Id)Lobby.xml")
  $body=[byte[]]::new(308)
@@ -56,6 +56,10 @@ function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Versio
  }finally{$sha.Dispose()}
  foreach($i in 1,3){
     if((Test-Path -LiteralPath (Join-Path $Path $names[$i])) -ne (Test-Path -LiteralPath (Join-Path $Path $names[($i+1)]))){throw 'Missing UI pair'}
+ }
+ if($Managed){
+    if(!($flags -band 1)){throw 'Managed modules require a native DLL'}
+    $flags=$flags -bor 16
  }
  if(!($flags -band 7) -or ($Method -and !($flags -band 1))){throw 'Missing module files'}
  [Text.Encoding]::ASCII.GetBytes('CML1').CopyTo($body,0)

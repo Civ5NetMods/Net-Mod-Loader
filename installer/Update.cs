@@ -32,12 +32,35 @@ sealed class ReleaseFeed {
         return VersionCatalog.Verify(file,updates,modules);
     }
     Dictionary<string,ReleaseInfo> Remember(byte[] file){
-        var entries=VersionCatalog.Verify(file,updates,modules);
+        byte[] index;
+        var entries=VersionCatalog.Verify(file,updates,modules,out index);
+        if(index!=null){
+            string path=Path.Combine(Root,"workshop.bin");
+            var fi=new FileInfo(path);
+            if(!fi.Exists || fi.Length!=index.Length || !File.ReadAllBytes(path).SequenceEqual(index))
+                Update.Save(path,index);
+        }
         Snapshot=Engine.Sha(file);
         string dest=SnapshotFile(Snapshot);
         Directory.CreateDirectory(Path.GetDirectoryName(dest));
         if(!File.Exists(dest)||Engine.Sha(File.ReadAllBytes(dest))!=Snapshot)Update.Save(dest,file);
         return entries;
+    }
+    // Uninstall works offline, even if the cached feed is older than 24 hours.
+    internal ulong CachedPublication(string id){
+        try{
+            var fi=new FileInfo(Cache);
+            if(fi.Exists && fi.Length>0 && fi.Length<=VersionCatalog.Limit)
+                return VersionCatalog.Publication(VersionCatalog.Verify(File.ReadAllBytes(Cache),updates,modules),id);
+        }catch(InvalidDataException){}catch(IOException){}catch(UnauthorizedAccessException){}
+        // Same initial catalog as the DLL, including first startup while offline.
+        using(var seed=typeof(ReleaseFeed).Assembly.GetManifestResourceStream("versions.json")){
+            if(seed!=null && seed.Length>0 && seed.Length<=VersionCatalog.Limit){
+                using(var reader=new BinaryReader(seed))
+                    return VersionCatalog.Publication(VersionCatalog.Verify(reader.ReadBytes((int)seed.Length),updates,modules),id);
+            }
+        }
+        return VersionCatalog.Builtin(id);
     }
     public Dictionary<string,ReleaseInfo> Load(bool refresh){
         var fi=new FileInfo(Cache);
@@ -257,20 +280,78 @@ static partial class Worker {
         }
         return 1;
     }
+    // Live operations never launch an installer. Recheck disk state and ownership
+    // inside the same mutex used by the scanner and the exit queue.
+    internal static int InstallNew(ReleaseFeed feed,string digest,string id,string version,
+        string pin,string profile,Action check){
+        return ApplyLive(4,feed,digest,id,version,0,pin,profile,null,check);
+    }
+    internal static int ApplyLive(int op,ReleaseFeed feed,string digest,string id,string version,
+        int installed,string pin,string profile,string backups,Action check,Action<ulong> consent=null){
+        if(op<4 || op>6 || (op==4?installed!=0:installed<=0) || String.IsNullOrEmpty(id) ||
+           String.Equals(id,VersionCatalog.Loader,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        var package=new ModulePackage(id,installed,pin,profile,backups);
+        Action<Dictionary<string,byte[]>> commit=files=>{
+            using(var gate=new Mutex(false,@"Local\NetModLoader.Setup.1")){
+                bool locked=false;
+                try{
+                    try{locked=gate.WaitOne(0);}catch(AbandonedMutexException){locked=true;}
+                    if(!locked)throw new IOException();
+                    check();
+                    package.Prepare(files);
+                    if(op==4)package.PublishNew(files);
+                    else package.Apply(files,null);
+                }finally{if(locked)gate.ReleaseMutex();}
+            }
+        };
+        if(op==6){commit(null);return 4;}
+        var entries=feed.Pinned(digest);
+        if(consent!=null){
+            ulong item=VersionCatalog.Publication(entries,id);
+            if(op!=4 || item==0)throw new InvalidDataException();
+            consent(item);
+        }
+        var update=new Update(feed,installed.ToString(),id);
+        int result=update.Run(4,version,null,x=>{},null,package,commit,entries);
+        if(result==4)update.Discard(entries[id]);
+        return result;
+    }
     [STAThread] public static int Main(string[] args){
         try{
             if(args.Length==3 && args[0]=="--batch")return Receive(Int32.Parse(args[1]),args[2]);
             if(args.Length!=2)return 5;
             int pid=Int32.Parse(args[0]), op=Int32.Parse(args[1]);
             if(op==8)return Receive(pid,null);
-            if(op<1||op>3)return 5;
+            if(op<1||op>6)return 5;
             using(var map=MemoryMappedFile.OpenExisting(@"Local\C5ML.Update."+pid))
             using(var view=map.CreateViewAccessor()){
-                if(String.IsNullOrEmpty(Channel.Repo))return 6;
-                var feed=LocalFeed();
+                if(op!=6 && String.IsNullOrEmpty(Channel.Repo))return 6;
+                var feed=op==6?null:LocalFeed();
                 if(op<=2)return CheckAll(view,feed,op,Channel.Version,Channel.Modules);
                 string id=ReadId(view,0);
                 int installed=view.ReadInt32(4132);
+                if(op>=4){
+                    using(var game=Process.GetProcessById(pid)){
+                        var plan=LoaderPlan(game);
+                        if(!String.Equals(typeof(Worker).Assembly.Location,plan.Location(WorkerFile),StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException();
+                        ulong publication=0;
+                        Action<ulong> consent=null;
+                        if(op==4 && view.ReadByte(4220)==1)consent=item=>publication=item;
+                        int result=ApplyLive(op,feed,ReadText(view,4152,64),id,ReadText(view,4,16),
+                            installed,Channel.Modules,plan.Profile,Path.Combine(LoaderBackups,"Modules"),()=>{
+                                if(game.HasExited)throw new GameRunningException();
+                                CheckGames(pid);
+                            },consent);
+                        // A failed Steam request must not retry a committed file operation.
+                        if(result==4 && publication!=0)
+                            view.Write(4216,(int)WorkshopSubscription.AfterInstall(plan.Game,publication));
+                        if(op==6 && result==4)
+                            view.Write(4216,(int)WorkshopSubscription.AfterRemoval(plan.Game,id));
+                        return result;
+                    }
+                }
                 var package=id.Length==0?null:new ModulePackage(id,installed,Channel.Modules,".",".");
                 var u=new Update(feed,package==null?Channel.Version:installed.ToString(),package==null?null:id);
                 return u.Run(3,ReadText(view,4,16),n=>{
