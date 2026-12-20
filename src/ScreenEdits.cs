@@ -18,12 +18,22 @@ case "MultiplayerSelect.lua":
 s=Edit(s,"ivat",100,"40B5DE91662497FF01F6A7E3FEBE2F6D80B65B62918B40E99347CD16E53CD0E0",33,0,"                cmlDispatch(\"leave\")\n");
 break;
 case "StagingRoom.lua":
+const string refreshLobby="cmlDispatch(\"refresh\",Controls.C5MLLobbyActions,m_SlotInstances,GetPlayerIDBySelectionIndex)";
 s=Edit(s,"----",100,"3718C6D05638DE396F802D5B515F85AB34E306DA47783137192AC82FCD154674",33,0,"    cmlDispatch(\"leave\")\n");
 s=Edit(s,"----",100,"5A161FEFC025A66FC4C956C1EF44F652149C7F839AA9D09BAA45C60B1C7AC189",33,0,"\n");
-s=Edit(s,"_bIs",100,"E441CB38A58E4DD2927D8FA49DBE32F0AECA55BA7B1D6F53736337E814E595B6",33,0,"    cmlDispatch(\"refresh\",Controls.C5MLLobbyActions,m_SlotInstances,GetPlayerIDBySelectionIndex)\n\n");
+s=Edit(s,"_bIs",100,"E441CB38A58E4DD2927D8FA49DBE32F0AECA55BA7B1D6F53736337E814E595B6",33,0,"    "+refreshLobby+"\n\n");
 s=Edit(s,"tton",100,"557232D466DD8DFA4198F2701DC282AA9602FB18CC50BC6056F387423D4C1953",33,0,"\n        cmlDispatch(\"slot\",slotInstance,playerID)\n");
 s=Edit(s," isH",100,"6AC16CECC645561E40C33D889F10763B27E5FF59A2731B435016554F200993F0",33,0,"cmlDispatch(\"reset\")\n    cmlDispatch(\"leave\")\n    ");
-s=Edit(s,"nHos",100,"C540FA8C839CF41167F95946293EC7A36D4030068EC4E8E6C7EF532A56195AF5",33,0," not Matchmaking.IsHost() then cmlDispatch(\"reset\"); cmlDispatch(\"leave\") end\n    if not ContextPtr:IsHidden() then RefreshPlayerList() end\n    if");
+s=Edit(s,"nHos",100,"C540FA8C839CF41167F95946293EC7A36D4030068EC4E8E6C7EF532A56195AF5",33,0,
+    // Refresh only module controls. Civ V updates its own host and countdown
+    // state together when the new player list arrives.
+    " not Matchmaking.IsHost() then cmlDispatch(\"reset\"); cmlDispatch(\"leave\")\n"+
+    "    elseif not ContextPtr:IsHidden() and PreGame.IsInternetGame() then\n"+
+    "        "+refreshLobby+"\n"+
+    "        for _,slot in ipairs(m_SlotInstances) do\n"+
+    "            if slot.playerID ~= nil and not slot.Root:IsHidden() then cmlDispatch(\"slot\",slot,slot.playerID) end\n"+
+    "        end\n"+
+    "    end\n    if");
 s=Edit(s,"Hand",100,"1DEA9E674AA15C6B70E323687306D50E8224477C6CFC930195DCB40751E11E27",33,0,"    if cmlDispatch(\"input\",uiMsg,wParam) then return true end\n\n");
 s=Edit(s,"wHid",100,"B41657634E00594156E18A32AB049FB05A25AFA86920B580513D54DB4A7E0F23",33,0,"    if bIsHide then cmlDispatch(\"suspend\") end\n\n");
 s=Edit(s,"( Mo",100,"C98E465D77D2736A1564B8B8A11DFCDDAD839613BE55ADC4F60FA01E799B7BE9",33,0,"\n");

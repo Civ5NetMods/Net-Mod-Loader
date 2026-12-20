@@ -82,7 +82,11 @@ local function run(ru,offline,mode,language)
                 pending={op=op,target=target}
                 return 1
             end
-            if op>=4 then calls[#calls+1]=target..":"..op;return 1 end
+            if op>=4 then
+                calls[#calls+1]=target..":"..op
+                if op==8 and mode=="gameFailure" then return 0 end
+                return 1
+            end
             if op~=0 then
                 assert(not pending,"concurrent requests")
                 calls[#calls+1]=target..":"..op
@@ -134,7 +138,8 @@ local function run(ru,offline,mode,language)
     ContextPtr={SetUpdate=function(self,f)self.tick=f end,SetInputHandler=function(self,f)self.key=f end}
     KeyEvents={KeyDown=1};Keys={VK_ESCAPE=27}
     local code=section:gsub("local configured=%a+","local configured="..tostring(not offline))
-    assert(loadstring(code))()
+    local menuEnv=setmetatable({},{__index=_G})
+    setfenv(assert(loadstring(code)),menuEnv)()
     local caption=ru and "Сетевые модификации" or "Multiplayer Mods"
     assert(Controls.C5MLOpen.text==caption)
     assert(Controls.C5MLUpdateStatus.color==nil)
@@ -150,6 +155,53 @@ local function run(ru,offline,mode,language)
             c.click()
         end
         assert(Controls.C5MLApply.hidden and Controls.C5MLUndo.hidden)
+        if mode=="gameExit" or mode=="gameQueue" or mode=="gameFailure" then
+            local queued=mode~="gameExit"
+            if queued then press("Remove1") end
+            -- Civ V drops the MainMenu globals after starting a match.
+            -- ExitConfirm survives in a different context, sharing PopupPriority.
+            setmetatable(menuEnv,nil)
+            local prompt,open,attempts,warning=false,nil,0,nil
+            local stock={
+                Controls={Yes=control(),No=control()},
+                Events={UserRequestClose={Add=function(f) open=f end}},
+                ContextPtr={SetShowHideHandler=function() end,SetInputHandler=function() end},
+                UIManager={PushModal=function() prompt=true end,PopModal=function() prompt=false end},
+                print=function(msg)warning=msg end,
+                UI={ExitGame=function()
+                    attempts=attempts+1
+                    if mode=="gameQueue" and attempts==1 then error("exit rejected",0) end
+                    closed=closed+1
+                end}
+            }
+            setmetatable(stock,{__index=_G})
+            setfenv(assert(loadstring(read("/helper-tests/ExitConfirm.lua"))),stock)()
+            local function confirm()
+                open();assert(prompt)
+                stock.Controls.Yes.click()
+                assert(not prompt)
+            end
+            open();stock.Controls.No.click()
+            assert(not prompt and closed==0)
+            slot.queue.active={live=true}
+            confirm();assert(attempts==0)
+            slot.queue.active=nil
+            confirm()
+            if mode=="gameQueue" then
+                assert(warning=="C5ML exit failed")
+                assert(closed==0 and not slot.queue.exiting and table.concat(calls,",")=="1:5,0:8,0:9")
+                confirm()
+                assert(table.concat(calls,",")=="1:5,0:8,0:9,0:8")
+            elseif queued then
+                assert(warning=="C5ML queue handoff failed")
+                assert(table.concat(calls,",")=="1:5,0:8")
+            else
+                assert(#calls==0)
+            end
+            assert(closed==1 and attempts==(mode=="gameQueue" and 2 or 1))
+            if mode~="gameFailure" then confirm();assert(closed==1) end
+            return
+        end
         if mode=="workshop" then
             local earlier=slot.items.Sample6
             press("Close")
@@ -349,9 +401,12 @@ end
 run(false,false,"install","de_DE")
 run(true,false,"current","ru-RU")
 for _,ru in ipairs({true,false}) do
+    run(ru,true,"gameExit")
+    run(ru,true,"gameQueue")
+    run(ru,true,"gameFailure")
     run(ru,true,"loader")
     for _,mode in ipairs({"offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
         run(ru,mode=="offline",mode)
     end
 end
-return "PASS RU/EN Workshop discovery, integrity errors, page restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, stock exit, loader warning, pagination, refresh"
+return "PASS RU/EN Workshop discovery, integrity errors, page restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, in-game exit after menu teardown, stock exit, loader warning, pagination, refresh"

@@ -213,7 +213,7 @@ static class UpdateTests {
             Console.WriteLine("PASS Workshop installer refresh, ownership, MD5, rollback and cache cleanup");
         }
         Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Healthy,"both installations healthy");
-        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua"})
+        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua","StagingRoom.lua"})
             File.Copy(target.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
         var removal=Engine.Inspect(other,docs);
         string backup=Engine.CreateBackup(removal,backups);

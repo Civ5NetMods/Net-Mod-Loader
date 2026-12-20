@@ -66,9 +66,11 @@
         end
         return wanted
     end
+    -- Capture the iterator before Civ V clears the menu environment.
+    local eachState=pairs
     local function pending()
         local count,downloads,onExit=0,0,0
-        for _,s in pairs(states) do
+        for _,s in eachState(states) do
             if s.job then
                 if not s.job.installing then count=count+1 end
                 if (not s.spec.offer and not s.job.live) or s.job.failed then onExit=onExit+1 end
@@ -325,25 +327,34 @@
         return true
     end
 @LIVE@
-    local function finish(stock)
-        if closing() or applying() then return end
+    -- Shared across UI contexts. Never touch MainMenu globals or controls here.
+    local function prepareExit()
+        if closing() or applying() then return "busy" end
         local jobs=pending()
-        if jobs>0 and not send(8,0) then
-            Controls.C5MLFooter:SetText(uiText.submitFailed)
-            if not stock then return end
-            print("C5ML queue handoff failed")
-        end
+        if jobs>0 and not send(8,0) then return "failed" end
         q.exiting=true
-        if not pcall(UI.ExitGame) then
+        return "ready",function()
             q.exiting=false
             if jobs>0 then send(9,0) end
+        end
+    end
+    if session then session.prepareExit=prepareExit end
+    -- Only the loader's Apply button belongs to this menu.
+    local function finish()
+        local state,cancel=prepareExit()
+        if state=="busy" then return end
+        if state=="failed" then
+            Controls.C5MLFooter:SetText(uiText.submitFailed)
+            return
+        end
+        if not pcall(UI.ExitGame) then
+            cancel()
             renderUpdates()
             Controls.C5MLFooter:SetText(uiText.exitHint)
             return
         end
         renderUpdates()
     end
-    if session then session.finish=finish end
     local function poll(op)
         local a=q.active
         if a.draining then resumeLive(a);return end
@@ -443,7 +454,7 @@
     Controls.C5MLRestoreLoaderLabel:SetText(uiText.restore)
     click(Controls.C5MLApply,function()
         local _,_,onExit=pending()
-        if not details and (onExit>0 or switchesChanged()) then finish(false) end
+        if not details and (onExit>0 or switchesChanged()) then finish() end
     end)
     click(Controls.C5MLUndo,function()
         if details or closing() then return end
