@@ -32,7 +32,7 @@ end
 local function openManaged(e)
     local ok,api,stop=pcall(e.reopen)
     if not ok or type(api)~="table" or type(stop)~="function" then
-        local errors={network=true,integrity=true,api=true,busy=true}
+        local errors={network=true,integrity=true,api=true,busy=true,incompatible=true}
         e.state=ok and errors[stop] and stop or "dll"
         return false
     end

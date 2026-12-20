@@ -10,15 +10,8 @@ API int __stdcall GetModuleHandleExW(U,const void *,Handle *);
 API void *__stdcall GetProcAddress(Handle,const char *);
 API U __stdcall VirtualQuery(const void *,CivPage *,U);
 SYS VirtualProtect(void *,U,U,U *);
-typedef struct { B digest[32]; U query,select,caller; } BrowserBuild;
-static const BrowserBuild browserBuilds[]={
-    // DX9
-    {{0x2B,0x94,0x44,0xC8,0x84,0x77,0x71,0x7A,0x19,0xB3,0xCE,0x91,0xDB,0x67,0x98,0x69,0xEB,0xB5,0x2D,0x15,0x29,0xF0,0x0A,0x68,0x49,0x17,0x9B,0x3E,0xA9,0x0D,0x8B,0xE0},0x52c05c,0x602534,0x14bad},
-    // DX11
-    {{0xA7,0xB4,0xF5,0x20,0x48,0xBB,0x58,0x90,0xB1,0xF3,0x16,0x85,0x2F,0x1C,0x0E,0x12,0xBB,0xD6,0xE5,0xE9,0x68,0x5D,0x20,0xB1,0x67,0xFB,0xD3,0x52,0x19,0x6B,0xD5,0x86},0x539070,0x617074,0x14ddf},
-    // Tablet
-    {{0x67,0xE1,0x46,0x81,0xD1,0xEC,0x8C,0x2A,0xCA,0x49,0xF0,0xF4,0x8B,0x54,0xF8,0xD3,0xED,0x49,0xE0,0xFF,0x74,0x17,0xA0,0x80,0x92,0xF0,0xEE,0xD1,0x26,0xC6,0x48,0xA7},0x53b070,0x6191e4,0x14e0f},
-};
+#define CIV5_PAGE_DEFINED
+#include "WorkshopLayout.h"
 static struct {
     CivQuery execute;
     const char *select;
@@ -71,29 +64,18 @@ static B __thiscall browserQuery(void *db,void *result,const char *sql,int lengt
     return browser.execute(db,result,sql,length);
 }
 
-static const BrowserBuild *browserBuild(Crypto *c){
+static U connectBrowser(void){
     W exe[LIMIT];
     U n=GetModuleFileNameW(0,exe,LIMIT);
     if(!n || n>=LIMIT)return 0;
-    // The test runner and other Lua hosts must never install the adapter.
     const W *name=exe+n;
     while(name!=exe && name[-1]!='\\')--name;
     static const W prefix[]=L"CivilizationV";
     for(U i=0;prefix[i];i++)if((name[i]|32)!=(prefix[i]|32))return 0;
-    for(U i=0;i<sizeof browserBuilds/sizeof *browserBuilds;i++){
-        Handle f=file(exe);
-        if(f==BAD)return 0;
-        int ok=verifyOpen(c,f,browserBuilds[i].digest);
-        CloseHandle(f);
-        if(ok)return browserBuilds+i;
-    }
-    return 0;
-}
-
-static U connectBrowser(Crypto *c){
-    const BrowserBuild *build=browserBuild(c);
     B *game=GetModuleHandleW(0);
-    if(!build || !game)return 0;
+    CivImage image;BrowserBuild layout;
+    if(!ciLoaded(&image,game) || !workshopLayout(&image,&layout))return 0;
+    const BrowserBuild *build=&layout;
     const char *query=(const char*)(game+build->select);
     for(U i=0;i<sizeof workshopSelect;i++)if(query[i]!=workshopSelect[i])return 0;
     Handle database=GetModuleHandleW(L"CvGameDatabaseWin32Final Release.dll");
@@ -120,7 +102,7 @@ static void browserStatus(VM *L,Crypto *c,int init){
     if(init && c->hash && __atomic_compare_exchange_n(&browser.state,&expected,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
     {
         refreshPublications();
-        U state=connectBrowser(c);
+        U state=connectBrowser();
         __atomic_store_n(&browser.state,state?state:3,__ATOMIC_RELEASE);
     }
     integer(L,"workshopFilter",__atomic_load_n(&browser.state,__ATOMIC_ACQUIRE));

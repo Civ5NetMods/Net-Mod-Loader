@@ -6,7 +6,10 @@ local function localized(russian,english)
     if ru then return russian else return english end
 end
 local uiText={
-    incompatible=localized("Версия игры не поддерживается","Unsupported game version"),
+    incompatible=localized("Мод несовместим с игрой","Incompatible with this game"),
+    incompatibleTip=localized("Мод не поддерживает текущую версию игры. Проверьте, есть ли обновление мода.","This mod does not support your version of the game. Check for a mod update."),
+    partial=localized("Работает частично","Partially supported"),
+    partialTip=localized("В текущей версии игры часть функций мода недоступна. Остальные продолжают работать.","Some features are unavailable in your version of the game. The others still work."),
     catalog=localized("Ошибка чтения папки MODS","Cannot read MODS"),
     integrity=localized("Файлы модуля изменены","Module files changed"),
     updateLoader=localized("Обновите загрузчик","Update loader"),

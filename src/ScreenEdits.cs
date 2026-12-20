@@ -18,6 +18,7 @@ case "MultiplayerSelect.lua":
 s=Edit(s,"ivat",100,"40B5DE91662497FF01F6A7E3FEBE2F6D80B65B62918B40E99347CD16E53CD0E0",33,0,"                cmlDispatch(\"leave\")\n");
 break;
 case "StagingRoom.lua":
+s=Once(s,"Matchmaking.LaunchMultiplayerGame();","cmlLaunch();");
 const string refreshLobby="cmlDispatch(\"refresh\",Controls.C5MLLobbyActions,m_SlotInstances,GetPlayerIDBySelectionIndex)";
 s=Edit(s,"----",100,"3718C6D05638DE396F802D5B515F85AB34E306DA47783137192AC82FCD154674",33,0,"    cmlDispatch(\"leave\")\n");
 s=Edit(s,"----",100,"5A161FEFC025A66FC4C956C1EF44F652149C7F839AA9D09BAA45C60B1C7AC189",33,0,"\n");

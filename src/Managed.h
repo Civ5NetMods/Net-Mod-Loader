@@ -2,6 +2,7 @@
 // A slot is stable even when the catalog reuses a target for a new revision.
 #include "ModuleRuntime.h"
 #include "HookPlatform.h"
+#include "C5MLCompatibility.h"
 static int c5mlMatchesExe(const B digest[32]){
     W path[LIMIT];
     U n=GetModuleFileNameW(0,path,LIMIT);
@@ -69,6 +70,23 @@ static void ownInstance(VM *L,Instance *s){
 static int failOpen(VM *L,const char *reason){
     lua_pushnil(L);lua_pushstring(L,reason);return 2;
 }
+static unsigned compatibility(Instance *s){
+    if(!s->image)return C5ML_COMPAT_UNKNOWN;
+    C5MLCompatibilityFn fn=(C5MLCompatibilityFn)GetProcAddress(s->image,"C5MLCompatibility");
+    unsigned code=fn?fn():C5ML_COMPAT_UNKNOWN;
+    return code<=C5ML_COMPAT_NONE?code:C5ML_COMPAT_UNKNOWN;
+}
+// Only retain the stable owner and generation in Lua. A callback kept by an
+// old menu must never enter a new revision or a DLL that has been unloaded.
+static int readCompatibility(VM *L){
+    Instance *s=lua_touserdata(L,UP1);
+    U generation=(U)lua_tointeger(L,UP2);
+    if(!c5mlEnter(&s->runtime.lifetime,generation))return 0;
+    unsigned code=compatibility(s);
+    c5mlLeave(&s->runtime.lifetime);
+    lua_pushinteger(L,(int)code);
+    return 1;
+}
 static int openInstance(VM *L){
     U t=(U)lua_tointeger(L,UP1);
     Instance *s=instances+t;
@@ -91,15 +109,24 @@ static int openInstance(VM *L){
     C5MLBindHooksFn bind=(C5MLBindHooksFn)GetProcAddress(s->image,"C5MLBindHooks");
     if(bind){
         const C5MLHookService service={sizeof service,C5ML_HOOK_ABI,GetModuleHandleW(0),c5mlMatchesExe};
-        if(!c5mlAttach(&s->hooks,&s->runtime.lifetime,bind(&service))){
-            releaseImage(s);return failOpen(L,"api");
+        const C5MLHooks *hooks=bind(&service);
+        if(!hooks || !c5mlAttach(&s->hooks,&s->runtime.lifetime,hooks)){
+            int unsupported=!hooks && compatibility(s)==C5ML_COMPAT_NONE;
+            releaseImage(s);return failOpen(L,unsupported?"incompatible":"api");
         }
     }
     int n=c5mlInitVM(&s->runtime,L,init,stopInstance);
     if(!n){
+        int unsupported=compatibility(s)==C5ML_COMPAT_NONE;
         c5mlDetach(&s->hooks);
         releaseImage(s);
-        return failOpen(L,"api");
+        return failOpen(L,unsupported?"incompatible":"api");
+    }
+    if(GetProcAddress(s->image,"C5MLCompatibility")){
+        lua_pushlightuserdata(L,s);
+        lua_pushinteger(L,(int)s->runtime.current);
+        lua_pushcclosure(L,readCompatibility,2);
+        lua_setfield(L,-3,"C5MLCompatibility"); // api, stop, callback
     }
     ownInstance(L,s);
     return n;

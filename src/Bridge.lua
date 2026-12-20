@@ -7,7 +7,7 @@ local function cmlLoad(entry,kind,moduleId)
     if PopupPriority[channel]~=nil then return end
     -- Keep context names unique across game assets and modules.
     local stem="C5ML"..moduleId..kind
-    local request={kind=kind,entry=entry,stage="load"}
+    local request={kind=kind,entry=entry,stage="load",launchScope=kind=="Lobby"}
     PopupPriority[channel]=request
     local ok,child=pcall(function()
         return ContextPtr:LoadNewContext(entry.base..stem)
@@ -47,9 +47,46 @@ local function cmlDispatch(event,...)
                 if not ok then
                     if not item.reported then print("C5ML "..spec.id.." "..event.." failed: "..tostring(v)) end
                     item.reported=true
+                    if event=="beforeLaunch" then handled=true end
                 elseif v==true then handled=true end
             end
         end
     end
     return handled
+end
+
+-- A launch is synchronous in the front end. Keep cleanup callbacks independent
+-- of the lobby context, which may be hidden or reset during the stock call.
+local cmlLaunching=false
+local function cmlLaunch()
+    if cmlLaunching then return end
+    if not PreGame.IsInternetGame() or not Matchmaking.IsHost()
+        or PreGame.GameStarted() or PreGame.GetLoadFileName()~="" then
+        return Matchmaking.LaunchMultiplayerGame()
+    end
+    cmlLaunching=true
+    local cleanup={}
+    local function defer(f)
+        assert(type(f)=="function")
+        cleanup[#cleanup+1]=f
+    end
+    local ok,blocked=pcall(cmlDispatch,"beforeLaunch",defer)
+    local launched,result=false,nil
+    if ok and not blocked then
+        launched,result=pcall(Matchmaking.LaunchMultiplayerGame)
+    end
+    for i=#cleanup,1,-1 do
+        local done,err=pcall(cleanup[i],launched)
+        if not done then print("C5ML launch cleanup failed "..tostring(err)) end
+    end
+    cmlLaunching=false
+    if not launched then
+        if not ok or not blocked then print("C5ML launch failed "..tostring(result or blocked)) end
+        if Matchmaking.IsHost() and not PreGame.GameStarted() and PreGame.IsReady(Matchmaking.GetLocalID()) then
+            PreGame.SetReady(Matchmaking.GetLocalID(),false)
+            Network.BroadcastPlayerInfo()
+        end
+        return
+    end
+    return result
 end

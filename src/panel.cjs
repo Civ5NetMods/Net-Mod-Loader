@@ -39,7 +39,9 @@ module.exports = function panel(rows) {
     divider,'</Box>');
   for (let i=1;i<=rows;i++) lines.push(
     row('Row'+i,i),
-    text('Name'+i,26,21,250,20),text('State'+i,stateX,8,212),text('ModStatus'+i,stateX,32,212,16),
+    text('Name'+i,26,21,250,20),
+    `<Box ID="C5MLCompat${i}" Anchor="L,T" Offset="282,5" Size="280,26" Color="189,133,26,62" Hidden="1" ConsumeMouse="0"/>`,
+    text('State'+i,stateX,8,264),text('ModStatus'+i,stateX,32,212,16),
     button('ModNotes'+i,680,18,96,'ModNotesLabel'+i),
     button('ModUpdate'+i,604,18,124,'ModUpdateLabel'+i),
     toggle(i),

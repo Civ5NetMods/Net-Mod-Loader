@@ -24,7 +24,8 @@ typedef struct {
 typedef struct {
     unsigned size,abi;
     void *image;
-    // May only be called synchronously from C5MLBindHooks on the owner thread.
+    // Legacy ABI for released modules (Net System Fixes 0.2.0). New code uses
+    // local contracts in Civ5Image.h. Legacy calls are synchronous on the owner thread.
     int (*matchesExe)(const unsigned char digest[32]);
 } C5MLHookService;
 typedef const C5MLHooks *(*C5MLBindHooksFn)(const C5MLHookService *);

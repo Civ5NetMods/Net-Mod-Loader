@@ -33,6 +33,24 @@ local function bind()
         return session and session.items[spec.id] or {state=status}
     end
     local renderUpdates,changing,discover,applying
+    -- One query per visible module instance each time the panel is opened.
+    -- Redrawing update progress must not poll modules or start network work.
+    local reports={}
+    local function compatibilityWarning(e)
+        if not e.enabled then return end
+        if e.state=="incompatible" then return uiText.incompatible,uiText.incompatibleTip end
+        if e.state~="ready" or type(e.module)~="table" then return end
+        local check=e.module.C5MLCompatibility
+        if type(check)~="function" then return end
+        local code=reports[e.module]
+        if code==nil then
+            local ok,value=pcall(check)
+            code=ok and (value==2 or value==3) and value or 0
+            reports[e.module]=code
+        end
+        if code==3 then return uiText.incompatible,uiText.incompatibleTip end
+        if code==2 then return uiText.partial,uiText.partialTip end
+    end
     local function switchesChanged()
         for _,s in ipairs(installed) do
             local e=entry(s)
@@ -165,6 +183,7 @@ local function bind()
         if applying and applying() and not value then return end
         if value and discover then discover() end
         if session and not value then session.returnPage=nil end
+        reports={}
         visible = value
         Controls.C5MLOverlay:SetHide(not value)
         if value then render() end

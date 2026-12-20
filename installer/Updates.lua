@@ -205,6 +205,8 @@
              Controls.C5MLRemoveLoader,Controls.C5MLRestoreLoader,downloads)
         for i=1,rows do
             local s=at(i)
+            local badge=Controls["C5MLCompat"..i]
+            badge:SetHide(true)
             if s then
                 local spec=s.spec
                 Controls["C5MLName"..i]:SetText(spec.offer and spec.name.."  v"..tostring(s.job and s.job.version or s.version or "") or
@@ -219,6 +221,7 @@
                 Controls["C5MLToggleLabel"..i]:SetHide(hide)
                 local state=Controls["C5MLState"..i]
                 state:SetHide(removing(s) or false)
+                state:SetToolTipString("")
                 if spec.offer then
                     state:SetColorByName(neutral)
                     state:SetText(uiText.notInstalled)
@@ -228,7 +231,17 @@
                         state:SetColorByName(e.next and yellow or red)
                         state:SetText(e.next and uiText.enabledOnRestart or uiText.disabledOnRestart)
                     else
-                        state:SetColorByName(stateColors[e.state] or red)
+                        local warning,tip
+                        if visible then warning,tip=compatibilityWarning(e) end
+                        if warning then
+                            badge:SetHide(false)
+                            state:SetText(warning)
+                            state:SetToolTipString(tip)
+                            state:SetColorByName(yellow)
+                        else
+                            state:SetText(labels[e.state] or labels.error)
+                            state:SetColorByName(stateColors[e.state] or red)
+                        end
                     end
                 end
                 draw(s,Controls["C5MLModStatus"..i],update,Controls["C5MLModUpdateLabel"..i],

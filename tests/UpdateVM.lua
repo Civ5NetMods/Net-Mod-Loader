@@ -152,6 +152,16 @@ local function run(ru,offline,mode,language)
             slot.items.HostGuard.state="off"
         end
     end
+    local report,queries=2,0
+    if mode=="compatibility" then
+        slot.items.HostGuard={enabled=true,state="ready",module={
+            C5MLCompatibility=function()queries=queries+1;return report end,
+            C5MLCanToggle=function()return 1 end}}
+        slot.items.Sample2.state="incompatible"
+        slot.items.Sample3.module={C5MLCompatibility=function()error("unknown")end}
+        slot.items.Sample4.module={C5MLCompatibility=function()return 42 end}
+        slot.items.Sample5.state="integrity"
+    end
     if mode=="sequence" then
         slot.order,slot.items,slot.live={},{},true
         for i,id in ipairs({"HostGuard","NetSystemFixes"}) do
@@ -202,6 +212,27 @@ local function run(ru,offline,mode,language)
             c.click()
         end
         assert(Controls.C5MLApply.hidden and Controls.C5MLUndo.hidden)
+        if mode=="compatibility" then
+            local one,two=Controls.C5MLState1,Controls.C5MLState2
+            assert(queries==1 and one.color=="Gold_Medal" and not Controls.C5MLCompat1.hidden)
+            assert(one.text==(ru and "Работает частично" or "Partially supported") and #one.tip>0)
+            assert(two.text==(ru and "Мод несовместим с игрой" or "Incompatible with this game"))
+            assert(two.color=="Gold_Medal" and not Controls.C5MLCompat2.hidden and #two.tip>0)
+            assert(Controls.C5MLCompat3.hidden and Controls.C5MLCompat4.hidden and Controls.C5MLCompat5.hidden)
+            assert(Controls.C5MLState3.color=="Green_Chat" and Controls.C5MLState5.color=="Red_Black")
+            tick();tick()
+            assert(queries==1 and not Controls.C5MLModUpdate1.hidden and not Controls.C5MLCompat1.hidden)
+            press("Next")
+            assert(Controls.C5MLCompat1.hidden and one.tip=="" and one.color=="Green_Chat")
+            press("Prev");assert(not Controls.C5MLCompat1.hidden and queries==1)
+            press("Toggle1");assert(Controls.C5MLCompat1.hidden and one.tip=="")
+            press("Toggle1");assert(not Controls.C5MLCompat1.hidden)
+            report=1;press("Close");press("Open")
+            assert(queries==2 and Controls.C5MLCompat1.hidden and one.color=="Green_Chat")
+            report=3;press("Close");press("Open")
+            assert(queries==3 and one.text==two.text and #calls==1)
+            return
+        end
         if mode=="gameExit" or mode=="gameQueue" or mode=="gameFailure" then
             local queued=mode~="gameExit"
             if queued then press("Remove1") end
@@ -523,8 +554,8 @@ for _,ru in ipairs({true,false}) do
     run(ru,true,"gameQueue")
     run(ru,true,"gameFailure")
     run(ru,true,"loader")
-    for _,mode in ipairs({"inventory","sequence","reconnect","cached","offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
+    for _,mode in ipairs({"compatibility","inventory","sequence","reconnect","cached","offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
         run(ru,mode=="offline",mode)
     end
 end
-return "PASS RU/EN Workshop discovery, integrity errors, page restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, in-game exit after menu teardown, stock exit, loader warning, pagination, refresh"
+return "PASS RU/EN compatibility badges, Workshop discovery, integrity errors, page restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, in-game exit after menu teardown, stock exit, loader warning, pagination, refresh"
