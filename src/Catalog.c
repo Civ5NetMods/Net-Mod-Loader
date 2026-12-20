@@ -124,6 +124,52 @@ static void retireInstance(U);
 #endif
 static int managedProduct(const char *id);
 #endif
+// Optional display metadata only. The signed record still controls identity,
+// ordering and installation. Accept just the two numeric fields of our .modinfo.
+static int numericTag(U length,const char *tag,char *out,U components){
+    U n=0,found=0;
+    while(tag[n])n++;
+    for(U i=0;i+2*n+5<length;i++){
+        if(data[i]!='<')continue;
+        U j=0;
+        while(j<n && data[i+1+j]==tag[j])j++;
+        if(j!=n || data[i+1+n]!='>')continue;
+        if(found)return 0;
+        U start=i+n+2,p=start;
+        for(U part=0;part<components;part++){
+            if(part && (p>=length || data[p++]!='.'))return 0;
+            U first=p;
+            while(p<length && data[p]>='0' && data[p]<='9')p++;
+            if(p==first || p-first>(components==1?10u:4u) || (p>first+1 && data[first]=='0'))return 0;
+        }
+        if(p+n+3>length || data[p]!='<' || data[p+1]!='/' || data[p+n+2]!='>')return 0;
+        for(j=0;j<n;j++)if(data[p+2+j]!=tag[j])return 0;
+        for(j=start;j<p;j++)out[j-start]=(char)data[j];
+        out[p-start]=0;
+        found=1;
+    }
+    return found;
+}
+static void displayRelease(VM *L,U version){
+    W id[32];U n=0;
+    while(n<31 && manifest[20+n]){id[n]=manifest[20+n];n++;}
+    id[n]=0;
+    if(!concat(full,folder,id,L".modinfo"))return;
+    Handle h=file(full);
+    if(h==BAD)return;
+    int ok=ReadFile(h,data,sizeof data,&n,0);
+    CloseHandle(h);
+    char revision[11],release[15];
+    if(!ok || n>=sizeof data || !numericTag(n,"ModuleVersion",revision,1) ||
+       !numericTag(n,"ReleaseVersion",release,3))return;
+    U i=0;
+    while(revision[i])i++;
+    while(i){
+        if((U)(revision[--i]-'0')!=version%10)return;
+        version/=10;
+    }
+    if(!version)str(L,"releaseVersion",release);
+}
 static int record(VM *L,Crypto *c,int listing){
     if(!signedRecord(c))return 0;
     U version=num(manifest+4),api=num(manifest+8),flags=num(manifest+12);
@@ -149,6 +195,7 @@ static int record(VM *L,Crypto *c,int listing){
     integer(L,"workshop",managedProduct((char*)manifest+20));
 #endif
     integer(L,"version",version);integer(L,"api",api);
+    displayRelease(L,version);
 #if !defined(CML_UPDATES) && !defined(CML_TEST)
     if(flags&16)why="api";
 #endif

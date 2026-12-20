@@ -51,8 +51,7 @@ static partial class Worker {
     }
     internal static ReleaseFeed LocalFeed(){
         if(String.IsNullOrEmpty(Channel.Repo))throw new InvalidDataException();
-        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NetModLoader","Updates");
-        return new ReleaseFeed(root,Channel.Repo,Channel.Public,Channel.Modules,Update.Fetch);
+        return new ReleaseFeed(Engine.UpdatesRoot,Channel.Repo,Channel.Public,Channel.Modules,Update.Fetch,Update.FetchCatalog);
     }
     internal static bool CleanExit(bool committed,bool ended,int code){
         return committed && ended && code==0;
@@ -72,6 +71,7 @@ static partial class Worker {
             var jobs=ReadJobs(view);
             var plan=LoaderPlan(game);
             bool self=jobs.Any(j=>j.Loader);
+            if(jobs.Any(j=>j.Op==6))Engine.PrepareRemoval(plan);
             string backup=null;
             string path=typeof(Worker).Assembly.Location;
             if(token==null){
@@ -149,7 +149,8 @@ static partial class Worker {
     internal static Summary ApplyQueue(Job[] jobs,Plan plan,string backup,string backups,string pin,
         Func<ReleaseFeed> source,Action<string,int> progress,Action check,
         Func<string,WorkshopSubscription.Result> unsubscribe=null,
-        Func<ulong,WorkshopSubscription.Result> subscribe=null){
+        Func<ulong,WorkshopSubscription.Result> subscribe=null,
+        Func<string,WorkshopSubscription.Result> unsubscribeLoader=null){
         ReleaseFeed feed=null;
         int n=0,done=0;
         var packages=new Dictionary<Job,ModulePackage>();
@@ -194,7 +195,10 @@ static partial class Worker {
                     }finally{if(locked)gate.ReleaseMutex();}
                 }
             };
-            if(job.Op==6)FinishRemoval(plan,backups,backup,()=>true);
+            if(job.Op==6){
+                FinishRemoval(plan,backups,backup,()=>true,unsubscribeLoader);
+                if(plan.Subscription==WorkshopSubscription.Result.Unknown)warnings.Add(job.Name);
+            }
             else if(job.Op==5){
                 write(null);
                 if(unsubscribe!=null && unsubscribe(job.Id)==WorkshopSubscription.Result.Unknown)
@@ -243,7 +247,7 @@ static partial class Worker {
                     var result=await Task.Run(()=>{
                         if(backup!=null)WaitForDownload(downloader,plan);
                         return ApplyQueue(jobs,plan,backup,LoaderBackups,Channel.Modules,LocalFeed,progress,()=>CheckGames(-1),
-                            id=>WorkshopSubscription.AfterRemoval(plan.Game,id),
+                            id=>WorkshopSubscription.AfterRemoval(plan.Game,()=>LocalFeed().CachedPublication(id)),
                             publication=>WorkshopSubscription.AfterInstall(plan.Game,publication));
                     });
                     form.Hide();

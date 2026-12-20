@@ -13,6 +13,14 @@ Push-Location -LiteralPath $Native
 try{
 @'
 #include "Catalog.c"
+__declspec(dllexport) int TestMetadata(VM *L){
+    const char name[]="HostGuard";
+    for(U i=0;i<sizeof name;i++)manifest[20+i]=(B)name[i];
+    concat(folder,TEST_ROOT,L"\\",L"");
+    lua_createtable(L,0,1);
+    displayRelease(L,7);
+    return 1;
+}
 __declspec(dllexport) int TestRefresh(VM *L){
     refreshPublications();
     lua_pushinteger(L,(int)publicationCount);
@@ -32,9 +40,19 @@ __declspec(dllexport) int TestRefresh(VM *L){
  [void][IO.Directory]::CreateDirectory($cache)
  [IO.File]::WriteAllBytes("$Native\bad.bin",$bad)
  [IO.File]::WriteAllBytes("$Native\good.bin",$data)
+ [void][IO.Directory]::CreateDirectory("$Native\MODS")
  # Keep one loaded DLL for the whole test, including repeated catalog refreshes.
  [PathVM]::Check(@"
 local refresh=assert(package.loadlib([==[$Native\TestIndex.dll]==],"TestRefresh"))
+local metadata=assert(package.loadlib([==[$Native\TestIndex.dll]==],"TestMetadata"))
+local function version(rev,value)
+    local f=assert(io.open([==[$Native\MODS\HostGuard.modinfo]==],"wb"))
+    assert(f:write("<Mod><Properties><ModuleVersion>"..rev.."</ModuleVersion><ReleaseVersion>"..value.."</ReleaseVersion></Properties></Mod>"))
+    f:close()
+    return metadata().releaseVersion
+end
+assert(version(7,"1.0.6")=="1.0.6" and version(6,"1.0.5")==nil)
+assert(version(7,"7")==nil and version(7,"1.0.6[NEWLINE]")==nil and version(7,"9999.9999.9999")=="9999.9999.9999")
 local function check(n,other)
     local total,host,mod,loader=refresh()
     assert(total==n and host==1 and mod==other and loader==0,"unexpected index: "..total)

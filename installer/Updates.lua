@@ -1,6 +1,7 @@
     local query=session and session.update
     local configured=@CONFIGURED@
     local available=type(query)=="function" and type(ContextPtr.SetUpdate)=="function"
+    local connect
     -- Session data outlives the overlay and can be rebound after returning from a game.
     local q=session and session.queue
     if not q then
@@ -11,7 +12,7 @@
     local loader,states=q.loader,q.states
     local details,elapsed,started=nil,0,false
     local function init(spec)
-        if states[spec] then return end
+        if states[spec] and (states[spec].managed or not available) then return end
         local e=spec~=loader and entry(spec)
         local managed=available and spec.target~=nil and (spec==loader or spec.target>0) and (not e or e.state~="duplicate")
         states[spec]={spec=spec,managed=managed,state=managed and configured and 0 or 6}
@@ -155,7 +156,13 @@
         Controls.C5MLOpen:SetText(caption..(count>0 and " ("..count..")" or ""))
         local checking=q.refresh or (q.active and q.active.check)
         Controls.C5MLRefreshLabel:SetText(checking and uiText.checking or uiText.refresh)
-        Controls.C5MLRefresh:SetDisabled(not available or not configured or checking or closing() or false)
+        local reason=not configured and "offline-build" or closing() and "exit" or checking and "checking"
+            or type(query)~="function" and "no-worker" or not available and "no-callback" or "ready"
+        if reason~=q.refreshStatus then
+            q.refreshStatus=reason
+            log("refresh="..reason)
+        end
+        Controls.C5MLRefresh:SetDisabled(reason~="ready")
         local activate=next(candidates())~=nil
         Controls.C5MLActivate:SetHide(not activate)
         Controls.C5MLActivate:SetDisabled(closing() or q.active~=nil or q.refresh or false)
@@ -173,6 +180,9 @@
             Controls.C5MLFooter:SetText(uiText.queued..onExit..
                 uiText.applyOnExit)
         end
+        if q.checkError and jobs==0 and not changed then
+            Controls.C5MLFooter:SetText(q.checkError==7 and uiText.verificationFailed or uiText.updateUnavailable)
+        end
         if q.warning then Controls.C5MLFooter:SetText(labels[q.warning] or labels.error) end
         draw(states[loader],Controls.C5MLUpdateStatus,Controls.C5MLUpdate,Controls.C5MLUpdateLabel,
              Controls.C5MLRemoveLoader,Controls.C5MLRestoreLoader,downloads)
@@ -181,7 +191,7 @@
             if s then
                 local spec=s.spec
                 Controls["C5MLName"..i]:SetText(spec.offer and spec.name.."  v"..tostring(s.job and s.job.version or s.version or "") or
-                    spec.name.."  v"..tostring(spec.releaseVersion or spec.version))
+                    installedName(spec))
                 Controls["C5MLModNotes"..i]:SetHide(not spec.offer or s.job~=nil or not hasUpdate(s))
                 -- Rows are reused across pages. Offers have the full width up to the right margin.
                 local update=Controls["C5MLModUpdate"..i]
@@ -280,24 +290,33 @@
         local specs={}
         for _,k in ipairs(list) do
             local m=byId[k]
-            specs[#specs+1]={id=m.id,name=m.name,version=m.version,default=m.enabled~=0,problem=m.problem,target=m.target,workshop=m.workshop==1}
+            specs[#specs+1]={id=m.id,name=m.name,version=m.version,releaseVersion=m.releaseVersion,default=m.enabled~=0,problem=m.problem,target=m.target,workshop=m.workshop==1}
         end
         return specs,found.rejected
     end
     -- Merge only new or still-unloaded records. A running entry owns its original
     -- DLL and callbacks for the whole session, even if its folder changes.
     discover=function()
+        if not available and connect then connect() end
         if not session or session.status~="done" or type(query)~="function" or session.activating or closing() then return end
         local ok,list,rejected=pcall(readInstalled)
         if not ok or not list then q.warning="catalog";return end
         session.rejected=rejected
         q.warning=nil
         local seen,known,changed={},{},false
+        local signature={}
+        for i,spec in ipairs(list) do signature[i]=spec.id.."@"..spec.version end
+        signature=table.concat(signature,",")
+        if q.inventory and signature~=q.inventory then changed=true end
+        q.inventory=signature
         for _,spec in ipairs(list) do seen[spec.id]=spec end
         for i=#installed,1,-1 do
             local old=installed[i]
             local current=seen[old.id]
-            if current then old.workshop=current.workshop end
+            if current then
+                old.workshop=current.workshop
+                if current.version==old.version and current.releaseVersion then old.releaseVersion=current.releaseVersion end
+            end
             if entry(old).cold and not states[old].job and (not current or old.version~=current.version or
                 old.target~=current.target or old.problem~=current.problem) then
                 session.items[old.id],states[old]=nil,nil
@@ -362,6 +381,18 @@
         if not ok or type(x)~="table" or (x.target and x.target~=a.target) then x={state=5} end
         if a.check then
             if x.state==0 then return end
+            log("catalog op="..tostring(a.op).." result="..tostring(x.state).." cached="..tostring(x.cached))
+            q.checkError=x.state~=1 and x.state or nil
+            if x.state~=1 and q.hasCatalog then
+                -- Preserve the last verified offers and their native handles.
+                q.active=nil
+                render()
+                return
+            end
+            if x.state==1 then
+                q.hasCatalog=true
+                q.revalidate=x.cached==1
+            end
             syncOffers(x.items)
             for spec,item in pairs(states) do
                 if item.managed then
@@ -369,7 +400,9 @@
                     if row and row.workshop~=nil then spec.workshop=row.workshop==1 end
                     item.state=row and row.state or (x.state==7 and 7 or 5)
                     item.version=row and row.version
-                    if item.state==1 and item.version and item.version~="" then spec.releaseVersion=item.version end
+                    if not spec.releaseVersion and item.state==1 and item.version and item.version:find(".",1,true) then
+                        spec.releaseVersion=item.version
+                    end
                     item.notes,item.notesRu=row and row.notes,row and row.notesRu
                 end
             end
@@ -415,10 +448,13 @@
             if j and not j.failed and (j.live or j.op==4 and not j.ready) and
                 (not first or j.serial<first.job.serial) then first=s end
         end
-        if q.refresh or (q.initial and not first) then
-            local op=q.refresh and 2 or 1
-            q.initial=false;q.refresh=false
-            q.active={target=0,check=true}
+        if q.refresh or ((q.initial or q.revalidate) and not first) then
+            -- Even an immediate manual click must retain offline fallback.
+            -- A local hit schedules op 2, a cold miss already goes online.
+            local op=q.initial and 1 or 2
+            q.initial=false;q.refresh=false;q.revalidate=false
+            q.active={target=0,check=true,op=op}
+            renderUpdates()
             poll(op)
         elseif first and first.job.live and (first.job.op==5 or first.job.ready) then
             -- Never stop a running mod from another menu or while entering a room.
@@ -485,7 +521,7 @@
         elseif canLive(s) and change(s,5) then render();advance() end
     end)
     click(Controls.C5MLRefresh,function()
-        if not available or not configured or details or closing() then return end
+        if not available or not configured or details or closing() or (q.active and q.active.check) then return end
         discover()
         q.refresh=true
         renderUpdates()
@@ -515,14 +551,25 @@
         page=session.returnPage
         show(true)
     else render() end
-    if available then
-        ContextPtr:SetUpdate(function(delta)
-            elapsed=elapsed+delta
-            if closing() or elapsed<(started and 0.25 or 1.5) then return end
-            elapsed=0
-            pollStops()
-            if q.active then poll(0) else advance() end
-        end)
-    elseif type(ContextPtr.SetUpdate)=="function" then
-        ContextPtr:SetUpdate(pollStops)
+    local function tick(delta)
+        elapsed=elapsed+delta
+        if closing() or elapsed<(started and 0.25 or 1.5) then return end
+        elapsed=0
+        pollStops()
+        if q.active then poll(0) else advance() end
     end
+    -- The first menu may be transient. Retry missing bindings when the
+    -- panel opens and rebuild previously unmanaged rows in the shared queue.
+    connect=function()
+        query=session and session.update
+        available=type(query)=="function" and type(ContextPtr.SetUpdate)=="function"
+        if available then
+            ContextPtr:SetUpdate(tick)
+            if configured and not q.connected then q.initial=true;q.connected=true end
+            init(loader)
+            for _,spec in ipairs(installed) do init(spec) end
+        elseif type(ContextPtr.SetUpdate)=="function" then
+            ContextPtr:SetUpdate(pollStops)
+        end
+    end
+    connect()

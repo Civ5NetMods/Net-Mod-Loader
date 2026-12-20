@@ -24,6 +24,16 @@ static int collectWhenIdle(VM *L,Crypto *c,U *rejected,int listing){
     return ok;
 }
 
+static int installedProduct(const char *id){
+    for(U t=1;t<=targetCount;t++)if(targets[t].installed){
+        U i=0;
+        while(i<32 && targets[t].id[i]==id[i]){
+            if(!id[i])return 1;
+            i++;
+        }
+    }
+    return 0;
+}
 static U registerModule(U installed){
     U i,j;
     for(i=1;i<=targetCount;i++){
@@ -179,10 +189,13 @@ static void copyField(char *target,U size,U offset){
 static void pushBatch(VM *L){
     lua_createtable(L,0,3);
     integer(L,"state",result);integer(L,"target",0);
+    // Keep the previous handles and pinned digest usable after a failed refresh.
+    if(result!=1)return;
+    integer(L,"cached",num(view+4224));
     lua_pushstring(L,"items");lua_createtable(L,targetCount,1);
-    U offerCount=result==1?num(view+4144):0;
-    if(result==1)refreshPublications();
-    if(result==1)for(U i=0;i<64;i++)catalogDigest[i]=view[4152+i];
+    U offerCount=num(view+4144);
+    refreshPublications();
+    for(U i=0;i<64;i++)catalogDigest[i]=view[4152+i];
     for(U t=MAX_TARGETS;t<SLOTS;t++)targets[t].present=0;
     if(offerCount>=MAX_TARGETS)offerCount=0;
     // A local rescan may have registered more targets since this worker started.
@@ -205,7 +218,7 @@ static void pushBatch(VM *L){
             if(t==SLOTS)continue;
             targets[t].present=1;
         }
-        U state=result==1?num(view+offset+4096):result;
+        U state=num(view+offset+4096);
         if(!state||state==4||state>9)state=5;
         targets[t].state=state;
         lua_createtable(L,0,4);

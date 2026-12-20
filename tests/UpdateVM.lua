@@ -59,6 +59,10 @@ local function run(ru,offline,mode,language)
     end
     local calls,pending={},nil
     local additions,activations={},0
+    if mode=="cached" then
+        slot.order[1].version=7
+        additions[1]={id="HostGuard",name="Host Guard",version=7,releaseVersion="1.0.6",target=1,api=1}
+    end
     if mode=="install" or mode=="workshop" then
         Modding.GetActivatedMods=function() return {} end
         Modding.GetLatestInstalledModVersion=function() return 1 end
@@ -104,6 +108,13 @@ local function run(ru,offline,mode,language)
             if p==1 or p==2 then
                 assert(target==0)
                 if mode=="unavailable" then return {state=5,target=0} end
+                if mode=="cached" then
+                    if #calls==2 then return {state=5,target=0} end
+                    local rows={[0]={state=1,version="0.9.9"},[1]={state=1,version=p==1 and "" or "1.0.6"},
+                        [129]={id="OtherMod",state=2,version="1.0.0"}}
+                    if p==2 then rows[130]={id="NetSystemFixes",state=2,version="0.2.0"} end
+                    return {state=1,target=0,cached=p==1 and 1 or 0,items=rows}
+                end
                 local rows={}
                 for i=0,#slot.order do
                     local state=i==1 and 2 or 1
@@ -139,7 +150,13 @@ local function run(ru,offline,mode,language)
     KeyEvents={KeyDown=1};Keys={VK_ESCAPE=27}
     local code=section:gsub("local configured=%a+","local configured="..tostring(not offline))
     local menuEnv=setmetatable({},{__index=_G})
+    local setUpdate=ContextPtr.SetUpdate
+    if mode=="reconnect" then ContextPtr.SetUpdate=nil end
     setfenv(assert(loadstring(code)),menuEnv)()
+    if mode=="reconnect" then
+        assert(Controls.C5MLRefresh.disabled and Controls.C5MLRemoveLoader.disabled)
+        ContextPtr.SetUpdate=setUpdate
+    end
     local caption=ru and "Сетевые модификации" or "Multiplayer Mods"
     assert(Controls.C5MLOpen.text==caption)
     assert(Controls.C5MLUpdateStatus.color==nil)
@@ -241,6 +258,23 @@ local function run(ru,offline,mode,language)
             return
         end
         tick();tick()
+        if mode=="reconnect" then
+            assert(calls[1]=="0:1" and not Controls.C5MLRefresh.disabled and not Controls.C5MLRemoveLoader.disabled)
+            press("Refresh");tick()
+            assert(calls[2]=="0:2" and not Controls.C5MLRefresh.disabled)
+            return
+        end
+        if mode=="cached" then
+            assert(Controls.C5MLName1.text=="Host Guard  v1.0.6" and calls[1]=="0:1")
+            tick()
+            assert(Controls.C5MLRefresh.disabled and calls[2]=="0:2")
+            tick()
+            assert(not Controls.C5MLRefresh.disabled and slot.queue.offers.OtherMod)
+            press("Refresh");tick();tick()
+            assert(#calls==3 and slot.queue.offers.NetSystemFixes and not Controls.C5MLRefresh.disabled)
+            assert(Controls.C5MLName1.text=="Host Guard  v1.0.6")
+            return
+        end
         if mode=="install" then
             local missing=ru and "Не установлен" or "Not installed"
             local inactive=ru and "Неактивен" or "Inactive"
@@ -405,7 +439,7 @@ for _,ru in ipairs({true,false}) do
     run(ru,true,"gameQueue")
     run(ru,true,"gameFailure")
     run(ru,true,"loader")
-    for _,mode in ipairs({"offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
+    for _,mode in ipairs({"reconnect","cached","offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
         run(ru,mode=="offline",mode)
     end
 end

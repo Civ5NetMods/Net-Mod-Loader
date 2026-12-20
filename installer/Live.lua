@@ -21,7 +21,7 @@
             q.warning="catalog"
             return
         end
-        fresh.releaseVersion=a.job.version
+        fresh.releaseVersion=fresh.releaseVersion or (a.job.version:find(".",1,true) and a.job.version or nil)
         if a.position and index~=a.position then
             table.remove(installed,index)
             table.insert(installed,math.min(a.position,#installed+1),fresh)

@@ -219,6 +219,16 @@ static class ModuleTests {
             calls==1 && list.SetEquals(new[]{loader}),"exact subscription removed without a Civ V link");
         Check(WorkshopSubscription.Change(guard,list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Absent && calls==1,"idempotent");
         int reads=0,sends=0,pauses=0;
+        Check(WorkshopSubscription.Change(loader,list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Unmanaged &&
+            list.Contains(loader),"module cannot unsubscribe the loader");
+        int loaderRequests=0;
+        var loaderResult=WorkshopSubscription.RemoveLoader(list.Contains,id=>{
+            loaderRequests++;Check(id==loader,"wrong loader publication");list.Remove(id);
+        },ms=>{});
+        Check(loaderResult==WorkshopSubscription.Result.Removed && loaderRequests==1 && !list.Contains(loader),"loader unsubscribe");
+        Check(WorkshopSubscription.RemoveLoader(list.Contains,remove,ms=>{})==WorkshopSubscription.Result.Absent,"loader already absent");
+        Check(WorkshopSubscription.RemoveLoader(id=>{throw new IOException();},remove,ms=>{})==WorkshopSubscription.Result.Unknown,"loader offline");
+        list.Add(loader);
         var delayed=WorkshopSubscription.Change(guard,item=>++reads<4,
             item=>sends++,ms=>pauses++);
         Check(delayed==WorkshopSubscription.Result.Removed && sends==1 && reads==4 && pauses==2,

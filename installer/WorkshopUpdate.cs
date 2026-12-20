@@ -76,6 +76,7 @@ internal sealed class CivSqlite : IDisposable {
 // Civ V invalidates a Workshop association when a scanned .modinfo row is deleted.
 // Keep that row and the existing association, updating only our flat package's metadata.
 internal sealed class WorkshopUpdate {
+    internal const ulong LoaderPublication=3858250019UL;
     readonly string path,database;
     readonly DateTime stamp;
     readonly Manifest before,after;

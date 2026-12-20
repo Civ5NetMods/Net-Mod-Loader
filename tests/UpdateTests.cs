@@ -12,6 +12,18 @@ static class UpdateTests {
     public static int Child(string[] args){
         try{
             string token=Environment.GetEnvironmentVariable("C5ML_FIXTURE");
+            if(args[0]=="--fixture-remove" || args[0]=="--remove-copy"){
+                string docs=Environment.GetEnvironmentVariable("C5ML_FIXTURE_DOCS");
+                string root=Environment.GetEnvironmentVariable("C5ML_FIXTURE_BACKUP");
+                if(args[0]=="--fixture-remove")
+                    return Handoff.StartRemoval(Engine.Inspect(Environment.GetEnvironmentVariable("C5ML_FIXTURE_DIR"),docs),root)?0:1;
+                string backup;
+                var plan=Handoff.ReceiveRemoval(args,docs,root,out backup);
+                using(var original=File.Open(plan.Location(Engine.WorkshopExe),FileMode.Open,FileAccess.Read,FileShare.None))
+                    Check(original.Length>0,"original EXE still locked");
+                using(var done=EventWaitHandle.OpenExisting(token+"--remove-copy"))done.Set();
+                return 0;
+            }
             using(var gate=EventWaitHandle.OpenExisting(token+args[0])){
                 if(args[0]=="--fixture-wait")return gate.WaitOne(25000)?0:2;
                 using(var game=Process.GetProcessById(Int32.Parse(args[1])))
@@ -21,7 +33,11 @@ static class UpdateTests {
                 }
                 gate.Set();return 0;
             }
-        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        }catch(Exception e){
+            if(args[0]=="--remove-copy" || args[0]=="--fixture-remove")
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"handoff-error.txt"),e.ToString());
+            Console.Error.WriteLine(e);return 1;
+        }
     }
     static void Check(bool ok,string name){if(!ok)throw new Exception(name);}
     static void Reject<T>(Action f) where T:Exception {
@@ -138,12 +154,12 @@ static class UpdateTests {
                     view.WriteArray(offset+4100,name,0,name.Length);
                     view.Write(offset+4132,1);
                 }
-                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1,"one request for all targets");
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1 && view.ReadInt32(4224)==0,"one request for all targets");
                 int first=Worker.Header+4096;
                 Check(view.ReadInt32(first)==2 && view.ReadInt32(first+Worker.Stride)==2 &&
                     view.ReadInt32(first+128*Worker.Stride)==9,"batch states");
-                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1,"shared batch cache");
-                Check(Worker.CheckAll(view,feed,2,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4144)==0,"manual refresh all");
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1 && view.ReadInt32(4224)==1,"local pass requests revalidation");
+                Check(Worker.CheckAll(view,feed,2,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4224)==0 && view.ReadInt32(4144)==0,"manual refresh all");
                 view.Write(4140,1);
                 Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4144)==1,"discover missing module");
                 int offer=Worker.Header+Worker.Stride;
@@ -156,14 +172,52 @@ static class UpdateTests {
             Func<int,int> run=op=>u.Run(op,Engine.Release,i=>progress=i,show,block);
             Check(run(1)==2 && hits==2,"cache");
             File.SetLastWriteTimeUtc(feed.Cache,DateTime.UtcNow.AddDays(-2));
-            Check(run(1)==2 && hits==3,"expired cache");
+            Check(run(1)==2 && hits==2 && feed.Local,"old catalog available offline");
             File.WriteAllText(feed.Cache,"bad cache");
-            Check(run(1)==2 && hits==4,"repair cache");
+            Check(run(1)==2 && hits==2 && File.ReadAllBytes(feed.Cache).SequenceEqual(catalog),"repair cache from signed snapshot");
             var good=catalog;
             catalog=(byte[])good.Clone();catalog[catalog.Length/2]^=1;
             Reject<InvalidDataException>(()=>run(2));
-            Check(File.ReadAllBytes(feed.Cache).SequenceEqual(good) && run(1)==2 && hits==5,"invalid refresh preserved cache");
+            Check(File.ReadAllBytes(feed.Cache).SequenceEqual(good) && run(1)==2 && hits==3,"invalid refresh preserved cache");
             catalog=good;
+            var all=VersionCatalog.Verify(good,pub,pin);
+            var subset=all.Where(pair=>pair.Key==VersionCatalog.Loader).ToDictionary(pair=>pair.Key,pair=>pair.Value);
+            Check(ReleaseFeed.Advances(subset,all) && !ReleaseFeed.Advances(all,subset) &&
+                  !ReleaseFeed.Advances(all,all),"prefer a newer complete embedded catalog only");
+            var newerLocal=VersionCatalog.Verify(good,pub,pin);
+            newerLocal[VersionCatalog.Loader].version="9999.0.0";
+            Check(!ReleaseFeed.Advances(newerLocal,all),"keep a newer cache across reinstall");
+            int conditional=0;
+            var checkedFeed=new ReleaseFeed(cache,"Test/Conditional",pub,pin,fetch,
+                delegate(string url,string validator,out string tag){
+                    conditional++;
+                    tag="\"test-v1\"";
+                    Check(validator==(conditional==2?tag:null),"only revalidate matching signed data");
+                    return conditional==2?null:good;
+                });
+            checkedFeed.Load(true);
+            string previous=checkedFeed.Snapshot;
+            checkedFeed.Load(true);
+            Check(previous==checkedFeed.Snapshot && !checkedFeed.Local,"304 uses same snapshot without recheck loop");
+            File.WriteAllText(checkedFeed.Cache,"broken");
+            checkedFeed.Load(true);
+            Check(conditional==3 && File.ReadAllBytes(checkedFeed.Cache).SequenceEqual(good),"corruption bypasses ETag");
+            var sandbox=Path.Combine(root,"Trim");
+            var snapshots=Directory.CreateDirectory(Path.Combine(sandbox,"Catalog")).FullName;
+            string keep=Path.Combine(snapshots,feed.Snapshot+".json");
+            string old=Path.Combine(snapshots,new string('A',64)+".json");
+            string part=Path.Combine(sandbox,"versions.json."+Guid.NewGuid().ToString("N")+".part");
+            string otherFile=Path.Combine(sandbox,"settings.json");
+            var owned=new[]{keep,old,part,Path.Combine(sandbox,"versions.json"),Path.Combine(sandbox,"workshop.bin")};
+            foreach(string f in owned.Concat(new[]{otherFile})){
+                File.WriteAllText(f,"test");
+                File.SetLastWriteTimeUtc(f,DateTime.UtcNow.AddDays(-35));
+            }
+            Engine.TrimUpdates(sandbox,feed.Snapshot,false);
+            Check(!File.Exists(old) && !File.Exists(part) && File.Exists(keep) && File.Exists(owned[3]) &&
+                  File.Exists(owned[4]) && File.Exists(otherFile),"retention and current snapshot");
+            Engine.TrimUpdates(sandbox,null,true);
+            Check(!owned.Any(File.Exists) && File.Exists(otherFile),"last uninstall respects unrelated files");
             var flat=new Update(feed,Engine.Release);
             var newer=new Update(feed,"99999.0.0");
             Check(flat.Run(3,Engine.Release,null,show,block)==1 && newer.Run(4,Engine.Release,null,show,block)==1,"no downgrade");
@@ -209,7 +263,7 @@ static class UpdateTests {
             }
             Check(flat.Run(1,"",null,show,block)==1 && !Directory.Exists(Path.GetDirectoryName(u.FileFor(meta))) &&
                 File.Exists(feed.Cache),"retry cleanup after old worker releases setup");
-            File.Delete(setupPath);File.Delete(infoPath);
+            // Keep the Workshop pair for the shared and final removal tests.
             Console.WriteLine("PASS Workshop installer refresh, ownership, MD5, rollback and cache cleanup");
         }
         Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Healthy,"both installations healthy");
@@ -228,14 +282,56 @@ static class UpdateTests {
             File.WriteAllText(saved,"changed");return true;
         }));
         File.WriteAllBytes(saved,original);
+        int unsubscribed=0;
+        Func<string,WorkshopSubscription.Result> unsubscribe=dir=>{
+            unsubscribed++;
+            return WorkshopSubscription.Result.Removed;
+        };
         Worker.FinishRemoval(removal,backups,backup,delegate{
             Check(Engine.Inspect(other,docs).Healthy,"loader removed before exit");return true;
-        });
+        },unsubscribe);
+        Check(unsubscribed==0 && File.Exists(setupPath) && File.Exists(infoPath),"shared delivery and subscription retained");
         Check(!Directory.Exists(Path.Combine(other,Engine.DLC)) && Engine.Inspect(game,docs).Healthy,"shared loader removal");
         var last=Engine.Inspect(game,docs);
-        Worker.FinishRemoval(last,backups,Engine.CreateBackup(last,backups),()=>true);
+        string valid=File.ReadAllText(infoPath);
+        File.WriteAllText(infoPath,valid.Replace("cee21563","11111111"));
+        var foreign=Engine.Inspect(game,docs);
+        Engine.PrepareRemoval(foreign);
+        Check(!foreign.Before.ContainsKey(Engine.WorkshopExe) && !foreign.Before.ContainsKey(Engine.WorkshopManifest),
+            "foreign delivery claimed");
+        File.WriteAllText(infoPath,valid);
+        Reject<IOException>(()=>Engine.Apply(last,Mode.Remove,backups,i=>{
+            if(i==100)throw new IOException("injected removal rollback");
+        },null,unsubscribe));
+        Check(unsubscribed==0 && File.Exists(setupPath) && File.ReadAllText(infoPath)==valid,"restore delivery before commit");
+        Environment.SetEnvironmentVariable("C5ML_FIXTURE_DIR",game);
+        var priorBackups=Directory.GetDirectories(backups);
+        using(var done=new EventWaitHandle(false,EventResetMode.AutoReset,Environment.GetEnvironmentVariable("C5ML_FIXTURE")+"--remove-copy"))
+        using(var child=Process.Start(new ProcessStartInfo(setupPath,"--fixture-remove"){UseShellExecute=false,CreateNoWindow=true})){
+            Check(child.WaitForExit(40000) && child.ExitCode==0,"self-removal parent");
+            Check(done.WaitOne(12000),"self-removal child did not release installer");
+        }
+        string savedSetup=Directory.GetDirectories(backups).Except(priorBackups).Single();
+        Check(File.Exists(Path.Combine(savedSetup,Engine.WorkshopExe)),"setup missing in rollback copy");
+        var job=new Worker.Job{Op=6,Id=""};
+        var removalReport=Worker.ApplyQueue(new[]{job},last,savedSetup,backups,Channel.Modules,null,(s,p)=>{},()=>{},null,null,dir=>{
+            unsubscribed++;
+            Check(dir==game && !File.Exists(setupPath) && !File.Exists(infoPath),"unsubscribe before commit");
+            return WorkshopSubscription.Result.Removed;
+        });
+        Check(unsubscribed==1 && removalReport.Deleted.Count==1 && removalReport.Failed.Count==0 && removalReport.WorkshopWarnings.Count==0,
+            "queued loader removal: "+removalReport.Text());
         Check(!Directory.Exists(Path.Combine(docs,Engine.Helper)) && Engine.Inspect(game,docs).Mode==Mode.Install,"last loader removal");
-        Console.WriteLine("PASS loader removal after exit, timeout, backup verification, shared helper and last copy");
-        Console.WriteLine("PASS signed catalog, 129 targets in one fetch, separate keys, missing entries, signed local release, daily cache, refresh, corruption, interruption, replay, staged setup, process exit, timeout");
+        Engine.Apply(Engine.Inspect(game,docs),Mode.Install,backups,null);
+        File.Copy(selfPath,setupPath);
+        File.WriteAllText(infoPath,valid);
+        string userFile=Path.Combine(docs,Engine.Helper,"user.txt");
+        File.WriteAllText(userFile,"keep");
+        var standalone=Engine.Inspect(game,docs);
+        Engine.Apply(standalone,Mode.Remove,backups,null,null,dir=>{throw new IOException("offline");});
+        Check(standalone.Subscription==WorkshopSubscription.Result.Unknown && !File.Exists(setupPath) &&
+            !File.Exists(infoPath) && File.ReadAllText(userFile)=="keep","offline standalone cleanup");
+        Console.WriteLine("PASS loader removal, self handoff, Workshop delivery and subscription, shared copy, rollback, offline and unrelated files");
+        Console.WriteLine("PASS signed catalog, 129 targets in one fetch, separate keys, missing entries, signed local release, offline snapshot, refresh, corruption, interruption, replay, staged setup, process exit, timeout");
     }
 }

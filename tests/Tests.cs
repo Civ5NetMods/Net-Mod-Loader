@@ -80,7 +80,7 @@ class Tests {
         Click(ui,"Remove");Finish(ui);
         Assert(Engine.Inspect(p.Game,p.Profile).Version==null && !File.Exists(browser),"UI uninstall restores stock browser");
         Assert(File.ReadAllText(setup)=="installer" && File.ReadAllText(manifest)=="workshop" &&
-            Directory.GetFiles(workshop).Length==2,"preserve Workshop files");
+            Directory.GetFiles(workshop).Length==2,"preserve unrecognized files in Workshop directory");
         File.Delete(setup);File.Delete(manifest);
         Engine.Russian=false;
     }
@@ -94,7 +94,7 @@ class Tests {
     }
     [STAThread] public static int Main(string[] args){
         if(args.Length==2&&args[0]=="--fixture-exit")return Int32.Parse(args[1]);
-        if(args.Length>0 && (args[0]=="--fixture-wait" || args[0]=="--update"))return UpdateTests.Child(args);
+        if(args.Length>0 && (args[0]=="--fixture-wait" || args[0]=="--update" || args[0]=="--fixture-remove" || args[0]=="--remove-copy"))return UpdateTests.Child(args);
         try{Test(args);return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
     static void Test(string[] args){

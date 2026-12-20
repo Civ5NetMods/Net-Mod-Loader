@@ -67,7 +67,7 @@ public static class VersionCatalog {
     static JavaScriptSerializer Json(){return new JavaScriptSerializer{MaxJsonLength=Limit,RecursionLimit=5};}
     static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid versions.json");}
 
-    public const ulong LoaderPublication=3858250019UL;
+    public const ulong LoaderPublication=WorkshopUpdate.LoaderPublication;
     // The first published catalog predates workshopId. Keep this identity reserved.
     public static ulong Builtin(string product){return product=="HostGuard"?3858250185UL:0;}
     internal static ulong Publication(Dictionary<string,ReleaseInfo> entries,string product){

@@ -40,6 +40,9 @@ local function bind()
         end
         return false
     end
+    local function installedName(spec)
+        return spec.name..(spec.releaseVersion and ("  v"..spec.releaseVersion) or "")
+    end
     local function render()
         pages = math.max(1,math.ceil(#catalog/rows))
         page = math.min(page,pages)
@@ -68,7 +71,7 @@ local function bind()
                 local e = entry(spec)
                 local on = e.next
                 if on == nil then on = e.enabled end
-                Controls["C5MLName"..i]:SetText(spec.name.."  v"..tostring(spec.version))
+                Controls["C5MLName"..i]:SetText(installedName(spec))
                 Controls["C5MLState"..i]:SetText(labels[e.state] or labels.error)
                 Controls["C5MLToggle"..i]:SetDisabled(not session or e.locked==true or e.state=="stopping")
                 Controls["C5MLOn"..i]:SetHide(not on)

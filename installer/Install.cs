@@ -16,6 +16,8 @@ sealed class Plan {
     public string Game,Profile,Version;
     public Mode Mode;
     public bool Healthy,OtherChannel;
+    internal bool RemovalPrepared;
+    internal WorkshopSubscription.Result Subscription;
     public readonly Dictionary<string,byte[]> Remaining=new Dictionary<string,byte[]>();
     public Dictionary<string,byte[]> Before,After;
     public string Location(string name){return Path.Combine(name.StartsWith("MODS\\")?Profile:Game,name);}
@@ -98,27 +100,58 @@ static partial class Engine {
             p.After[info]=HelperManifest(p.After[action],previous);
         }
     }
-    // Only the updating installer joins the Workshop pair to this transaction.
-    // Install, repair and removal never claim ownership of Steam's files.
-    static void IncludeWorkshopSetup(Plan p){
+    internal const string WorkshopExe=Helper+@"\NetModLoaderSetup.exe";
+    internal const string WorkshopManifest=Helper+@"\NetModLoaderSetup.modinfo";
+    // Bind the Workshop delivery to the same snapshot used for rollback.
+    // It is shared by all installations registered in this profile.
+    internal static void PrepareRemoval(Plan p){
+        if(p.RemovalPrepared)return;
+        if(p.Remaining.Count==0){
+            try{IncludeWorkshopSetup(p,true);}
+            catch(XmlException){} // Not a recognizable Workshop delivery. Leave it untouched.
+        }
+        p.RemovalPrepared=true;
+    }
+    static void IncludeWorkshopSetup(Plan p,bool remove=false){
 #if !ISOLATED_TESTS
         if(String.IsNullOrEmpty(Channel.Repo))return;
 #endif
-        const string exe=Helper+@"\NetModLoaderSetup.exe",info=Helper+@"\NetModLoaderSetup.modinfo";
+        const string exe=WorkshopExe,info=WorkshopManifest;
         const string id="cee21563-6b59-45f2-90cf-3fba847c37b1";
         string manifest=p.Location(info);
         byte[] xml=Read(manifest);
-        if(xml==null)return; // A standalone installation has no Workshop delivery.
+        if(xml==null){
+            // A standalone install has no delivery. An orphaned EXE is ours
+            // only if it is byte-identical to this setup, never by name alone.
+            if(remove && File.Exists(p.Location(exe)) && typeof(Engine).Assembly.GetManifestResourceInfo("setup")!=null){
+                byte[] orphan=Read(p.Location(exe));
+                if(orphan!=null && Same(orphan,Read(typeof(Engine).Assembly.Location))){
+                    p.Before.Add(exe,orphan);
+                    p.After.Add(exe,null);
+                }
+            }
+            return;
+        }
         var doc=new XmlDocument{XmlResolver=null,PreserveWhitespace=true};
         using(var reader=XmlReader.Create(new MemoryStream(xml),new XmlReaderSettings{
             DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=1048576}))doc.Load(reader);
         var root=doc.DocumentElement;
-        Owned(root!=null && root.Name=="Mod" && CI.Equals(root.GetAttribute("id"),id) &&
-            root.GetAttribute("version")=="1",manifest);
-        var entries=root.SelectNodes("Files/File");
-        Owned(entries.Count==1 && CI.Equals(entries[0].InnerText,Path.GetFileName(exe)),manifest);
+        var entries=root==null?null:root.SelectNodes("Files/File");
+        bool ours=root!=null && root.Name=="Mod" && CI.Equals(root.GetAttribute("id"),id) &&
+            root.GetAttribute("version")=="1" && entries.Count==1 &&
+            CI.Equals(entries[0].InnerText,Path.GetFileName(exe));
+        if(remove && !ours)return;
+        Owned(ours,manifest);
         var file=(XmlElement)entries[0];
         byte[] current=Read(p.Location(exe));
+        if(remove){
+            if(current!=null)Owned(CI.Equals(file.GetAttribute("md5"),Hash(current,MD5.Create())),p.Location(exe));
+            p.Before.Add(exe,current);
+            p.Before.Add(info,xml);
+            p.After.Add(exe,null);
+            p.After.Add(info,null);
+            return;
+        }
         byte[] next=Read(typeof(Engine).Assembly.Location);
         Owned(next!=null && next.Length>0,manifest);
         if(current!=null && !Same(current,next))
@@ -186,6 +219,43 @@ static partial class Engine {
             else File.Replace(temp,path,null);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
+    internal static string UpdatesRoot {
+        get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NetModLoader","Updates");}
+    }
+    // Only files owned by this channel. Never recurse through an arbitrary
+    // profile tree, delete settings or follow reparse points during cleanup.
+    internal static void TrimUpdates(string root,string current,bool remove){
+        try{
+            SafePath(root);
+            if(!Directory.Exists(root))return;
+            DateTime cutoff=DateTime.UtcNow.AddDays(-30);
+            const string digest=@"[0-9A-F]{64}";
+            Action<string,string> trim=(dir,pattern)=>{
+                SafePath(dir);
+                if(!Directory.Exists(dir))return;
+                foreach(string file in Directory.EnumerateFiles(dir)){
+                    var m=Regex.Match(Path.GetFileName(file),@"\A(?:"+pattern+@")(?<part>\.[0-9a-f]{32}\.part)?\z");
+                    if(!m.Success)continue;
+                    Try(delegate{
+                        if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)return;
+                        if(!remove && ((!m.Groups["part"].Success && dir==root) ||
+                           Path.GetFileName(file)==current+".json" || File.GetLastWriteTimeUtc(file)>cutoff))return;
+                        File.Delete(file);
+                    });
+                }
+                if(dir!=root)Cleanup(new[]{dir});
+            };
+            trim(root,@"versions\.json|workshop\.bin|current\.sha256|catalog\.etag");
+            trim(Path.Combine(root,"Catalog"),digest+@"\.json");
+            foreach(string dir in Directory.EnumerateDirectories(root)){
+                if(!Regex.IsMatch(Path.GetFileName(dir),@"\A"+digest+@"\z") ||
+                   (File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+                trim(dir,@"NetModLoaderSetup\.exe|[A-Za-z][A-Za-z0-9_]{0,30}\.zip");
+            }
+            if(remove)Cleanup(new[]{root});
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(InvalidOperationException){}
+        catch(System.Security.SecurityException){}
+    }
     static void Cleanup(IEnumerable<string> dirs){
         foreach(string dir in dirs.OrderByDescending(n=>n.Length))Try(delegate{
             if(Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())Directory.Delete(dir,false);
@@ -209,7 +279,8 @@ static partial class Engine {
             p.Before.All(x=>Same(Read(Path.Combine(backup,x.Key)),x.Value)),
             UiText.BackupMismatch);
     }
-    public static string Apply(Plan shown,Mode mode,string backups,Action<int> progress,string preparedBackup=null){
+    public static string Apply(Plan shown,Mode mode,string backups,Action<int> progress,string preparedBackup=null,
+        Func<string,WorkshopSubscription.Result> unsubscribeLoader=null){
         using(var mutex=new Mutex(false,@"Local\NetModLoader.Setup.1")){
             bool locked=false;
             try{
@@ -223,6 +294,10 @@ static partial class Engine {
                 Check(!Running(),UiText.CloseFirst);
 #endif
                 Plan p=Inspect(shown.Game,shown.Profile);
+                if(mode==Mode.Remove){
+                    PrepareRemoval(shown);
+                    PrepareRemoval(p);
+                }
                 Check((mode==p.Mode || mode==Mode.Remove && p.Version!=null) &&
                     p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
                     UiText.FilesChanged);
@@ -255,8 +330,13 @@ static partial class Engine {
                     }
                     foreach(string n in keys)if(!Same(Read(p.Location(n)),target(n)))throw new IOException(p.Location(n));
                     if(workshop!=null)workshop.Commit();
-                    if(remove)Cleanup(folders.Take(3));
-                    return backup;
+                    if(remove){
+                        Cleanup(folders.Take(3));
+#if !ISOLATED_TESTS
+                        if(p.Remaining.Count==0 && !String.IsNullOrEmpty(Channel.Repo))
+                            TrimUpdates(Path.Combine(UpdatesRoot,Channel.Repo),null,true);
+#endif
+                    }
                 }catch(Exception e){
                     var failed=new List<string>();
                     while(done.Count!=0){
@@ -273,6 +353,18 @@ static partial class Engine {
                     if(e is UnauthorizedAccessException)message+=UiText.WriteAccess;
                     throw new SetupFileError(UiText.Describe(e)+"\n"+message,e);
                 }
+                // The subscription is external to the file transaction. Never
+                // request it on rollback, cancellation or a shared uninstall.
+                if(remove && p.Remaining.Count==0){
+#if !ISOLATED_TESTS
+                    if(!String.IsNullOrEmpty(Channel.Repo))unsubscribeLoader=WorkshopSubscription.AfterLoaderRemoval;
+#endif
+                    if(unsubscribeLoader!=null){
+                        try{shown.Subscription=unsubscribeLoader(p.Game);}
+                        catch(Exception){shown.Subscription=WorkshopSubscription.Result.Unknown;}
+                    }
+                }
+                return backup;
             }finally{if(locked)mutex.ReleaseMutex();}
         }
     }

@@ -14,7 +14,9 @@ sealed class ReleaseFeed {
     public readonly string Root,Repo;
     public readonly Update.Get Get;
     readonly string updates,modules;
-    public ReleaseFeed(string root,string repo,string updates,string modules,Update.Get get){
+    readonly Update.GetCatalog remote;
+    public ReleaseFeed(string root,string repo,string updates,string modules,Update.Get get,Update.GetCatalog remote=null){
+        this.remote=remote;
         if(!Regex.IsMatch(repo,@"\A[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\z"))throw new InvalidDataException();
         Root=Path.Combine(root,repo);
         Repo=repo;Get=get;this.updates=updates;this.modules=modules;
@@ -31,50 +33,147 @@ sealed class ReleaseFeed {
         if(Engine.Sha(file)!=digest)throw new InvalidDataException();
         return VersionCatalog.Verify(file,updates,modules);
     }
-    Dictionary<string,ReleaseInfo> Remember(byte[] file){
+    // The local pass is immediately usable, even offline. The UI schedules
+    // one independent network pass for every local hit, regardless of age.
+    public bool Local {get;private set;}
+    static byte[] ReadBounded(string path,int limit){
+        Engine.SafePath(path);
+        var fi=new FileInfo(path);
+        if(!fi.Exists || fi.Length<=0 || fi.Length>limit)return null;
+        return File.ReadAllBytes(path);
+    }
+    static void ReplaceIfChanged(string path,byte[] bytes){
+        var old=ReadBounded(path,bytes.Length);
+        if(old==null || !old.SequenceEqual(bytes))Update.Save(path,bytes);
+    }
+    // A reinstall may carry a newer signed baseline than the cache. Use it
+    // only when it preserves every product, revision and Workshop identity.
+    internal static bool Advances(Dictionary<string,ReleaseInfo> current,Dictionary<string,ReleaseInfo> candidate){
+        bool newer=candidate.Count>current.Count;
+        foreach(var old in current.Values){
+            ReleaseInfo next;
+            if(!candidate.TryGetValue(old.product,out next) || next.product!=old.product)return false;
+            if(old.Publication()!=0 && next.Publication()!=old.Publication())return false;
+            int order=old.product==VersionCatalog.Loader?new Version(next.version).CompareTo(new Version(old.version)):
+                Int32.Parse(next.version).CompareTo(Int32.Parse(old.version));
+            if(order<0 || (order==0 && old.sha256!=next.sha256))return false;
+            if(order>0 || old.Publication()!=next.Publication())newer=true;
+        }
+        return newer;
+    }
+    Dictionary<string,ReleaseInfo> Remember(byte[] file,bool compareSeed=false){
         byte[] index;
         var entries=VersionCatalog.Verify(file,updates,modules,out index);
-        if(index!=null){
-            string path=Path.Combine(Root,"workshop.bin");
-            var fi=new FileInfo(path);
-            if(!fi.Exists || fi.Length!=index.Length || !File.ReadAllBytes(path).SequenceEqual(index))
-                Update.Save(path,index);
+        if(compareSeed){
+            byte[] seed=LocalBytes(2);
+            if(seed!=null && !seed.SequenceEqual(file)){
+                try{
+                    byte[] seedIndex;
+                    var baseline=VersionCatalog.Verify(seed,updates,modules,out seedIndex);
+                    if(Advances(entries,baseline)){
+                        file=seed;
+                        entries=baseline;
+                        index=seedIndex;
+                    }
+                }catch(InvalidDataException){} // An invalid embedded copy cannot invalidate a verified cache.
+            }
         }
-        Snapshot=Engine.Sha(file);
-        string dest=SnapshotFile(Snapshot);
+        string digest=Engine.Sha(file),dest=SnapshotFile(digest);
+        Engine.SafePath(dest);
         Directory.CreateDirectory(Path.GetDirectoryName(dest));
-        if(!File.Exists(dest)||Engine.Sha(File.ReadAllBytes(dest))!=Snapshot)Update.Save(dest,file);
+        ReplaceIfChanged(dest,file);
+        if(File.GetLastWriteTimeUtc(dest)<DateTime.UtcNow.AddDays(-1))
+            File.SetLastWriteTimeUtc(dest,DateTime.UtcNow);
+        // versions.json is authoritative. Both derived files are recoverable
+        // on the next local pass after interruption between atomic renames.
+        ReplaceIfChanged(Cache,file);
+        if(index!=null)ReplaceIfChanged(Path.Combine(Root,"workshop.bin"),index);
+        ReplaceIfChanged(Path.Combine(Root,"current.sha256"),Encoding.ASCII.GetBytes(digest));
+        Snapshot=digest;
         return entries;
     }
-    // Uninstall works offline, even if the cached feed is older than 24 hours.
+    // Resolve only signed publication IDs, even when removing a mod offline.
     internal ulong CachedPublication(string id){
-        try{
-            var fi=new FileInfo(Cache);
-            if(fi.Exists && fi.Length>0 && fi.Length<=VersionCatalog.Limit)
-                return VersionCatalog.Publication(VersionCatalog.Verify(File.ReadAllBytes(Cache),updates,modules),id);
-        }catch(InvalidDataException){}catch(IOException){}catch(UnauthorizedAccessException){}
-        // Same initial catalog as the DLL, including first startup while offline.
-        using(var seed=typeof(ReleaseFeed).Assembly.GetManifestResourceStream("versions.json")){
-            if(seed!=null && seed.Length>0 && seed.Length<=VersionCatalog.Limit){
-                using(var reader=new BinaryReader(seed))
-                    return VersionCatalog.Publication(VersionCatalog.Verify(reader.ReadBytes((int)seed.Length),updates,modules),id);
-            }
+        for(int source=0;source<3;source++){
+            try{
+                var file=LocalBytes(source);
+                if(file==null)continue;
+                ulong item=VersionCatalog.Publication(VersionCatalog.Verify(file,updates,modules),id);
+                if(item!=0)return item;
+                // The recovery copy is only for a missing or damaged primary.
+                if(source==0)source=1;
+            }catch(InvalidDataException){}catch(IOException){}catch(UnauthorizedAccessException){}
         }
         return VersionCatalog.Builtin(id);
     }
-    public Dictionary<string,ReleaseInfo> Load(bool refresh){
-        var fi=new FileInfo(Cache);
-        if(!refresh && fi.Exists && fi.Length>0 && fi.Length<=VersionCatalog.Limit){
-            try{
-                var age=DateTime.UtcNow-fi.LastWriteTimeUtc;
-                if(age>=TimeSpan.Zero && age<TimeSpan.FromHours(24))
-                    return Remember(File.ReadAllBytes(Cache));
-            }catch(InvalidDataException){}catch(IOException){}
+    byte[] LocalBytes(int source){
+        if(source==0)return ReadBounded(Cache,VersionCatalog.Limit);
+        if(source==1){
+            var marker=ReadBounded(Path.Combine(Root,"current.sha256"),64);
+            if(marker==null || marker.Length!=64)return null;
+            string digest=Encoding.ASCII.GetString(marker);
+            var file=ReadBounded(SnapshotFile(digest),VersionCatalog.Limit);
+            return file!=null && Engine.Sha(file)==digest?file:null;
         }
-        byte[] file=Get("https://raw.githubusercontent.com/"+Repo+"/main/versions.json",VersionCatalog.Limit,null);
-        var entries=Remember(file);
-        Update.Save(Cache,file);
-        return entries;
+        using(var seed=typeof(ReleaseFeed).Assembly.GetManifestResourceStream("versions.json")){
+            if(seed==null || seed.Length<=0 || seed.Length>VersionCatalog.Limit)return null;
+            using(var reader=new BinaryReader(seed))return reader.ReadBytes((int)seed.Length);
+        }
+    }
+    static bool ValidTag(string tag){
+        return Regex.IsMatch(tag??"","\\A(?:W/)?\"[A-Za-z0-9._-]{1,128}\"\\z");
+    }
+    string Validator(out byte[] cached){
+        cached=null;
+        if(remote!=null)try{
+            var marker=ReadBounded(Path.Combine(Root,"catalog.etag"),200);
+            if(marker==null || marker.Length<=64)return null;
+            string pair=Encoding.ASCII.GetString(marker);
+            if(!ValidTag(pair.Substring(64)))return null;
+            byte[] file=LocalBytes(0);
+            if(file==null || pair.Substring(0,64)!=Engine.Sha(file))return null;
+            VersionCatalog.Verify(file,updates,modules);
+            cached=file;
+            return pair.Substring(64);
+        }catch(InvalidDataException){}catch(IOException){}catch(UnauthorizedAccessException){}
+        return null;
+    }
+    public Dictionary<string,ReleaseInfo> Load(bool refresh){
+        Local=false;
+        if(!refresh){
+            for(int source=0;source<3;source++){
+                try{
+                    byte[] file=LocalBytes(source);
+                    if(file==null)continue;
+                    var entries=Remember(file,source!=2);
+                    Local=true;
+                    return entries;
+                }catch(InvalidDataException){}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
+        // Only the foreground worker may publish a result. A stalled DNS or
+        // HTTP request cannot commit a late reply after a timeout/retry.
+        byte[] cached,response=null;
+        string validator=Validator(out cached),tag=null;
+        string url="https://raw.githubusercontent.com/"+Repo+"/main/versions.json";
+        Exception error=null;
+        var request=new Thread(new ThreadStart(delegate{
+            try{
+                response=remote==null?Get(url,VersionCatalog.Limit,null):remote(url,validator,out tag);
+            }
+            catch(Exception e){error=e;}
+        })){IsBackground=true};
+        request.Start();
+        if(!request.Join(15000))throw new TimeoutException();
+        if(error!=null)throw error;
+        // A 304 can only reuse the exact verified bytes sent for validation.
+        if(response==null && validator!=null)return Remember(cached);
+        var result=Remember(response);
+        if(ValidTag(tag)){
+            try{ReplaceIfChanged(Path.Combine(Root,"catalog.etag"),Encoding.ASCII.GetBytes(Snapshot+tag));}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        return result;
     }
 }
 
@@ -88,7 +187,16 @@ sealed class Update {
         asset=module==null?SetupName:module+".zip";
         source="https://github.com/"+(module==null?feed.Repo:ModulePackage.Repository(feed.Repo,module))+"/releases/";
     }
+    internal delegate byte[] GetCatalog(string url,string validator,out string tag);
+    internal static byte[] FetchCatalog(string url,string validator,out string tag){
+        return Transfer(url,VersionCatalog.Limit,null,validator,out tag);
+    }
     public static byte[] Fetch(string url,int max,Action<int> progress){
+        string ignored;
+        return Transfer(url,max,progress,null,out ignored);
+    }
+    static byte[] Transfer(string url,int max,Action<int> progress,string validator,out string tag){
+        tag=null;
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var clock=Stopwatch.StartNew();
         for(int hops=0;hops<6;hops++){
@@ -98,7 +206,21 @@ sealed class Update {
             var req=(HttpWebRequest)WebRequest.Create(uri);
             req.UserAgent="NetModLoader/"+Channel.Version;req.AllowAutoRedirect=false;
             req.Timeout=12000;req.ReadWriteTimeout=12000;
-            using(var response=(HttpWebResponse)req.GetResponse()){
+            if(uri.Host=="raw.githubusercontent.com"){
+                req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+                if(validator!=null)req.Headers[HttpRequestHeader.IfNoneMatch]=validator;
+            }
+            HttpWebResponse reply;
+            try{reply=(HttpWebResponse)req.GetResponse();}
+            catch(WebException e){
+                using(var status=e.Response as HttpWebResponse){
+                    if(validator!=null && status!=null && status.StatusCode==HttpStatusCode.NotModified)return null;
+                }
+                throw;
+            }
+            using(var response=reply){
+                if(validator!=null && response.StatusCode==HttpStatusCode.NotModified)return null;
+                tag=response.Headers[HttpResponseHeader.ETag];
                 int code=(int)response.StatusCode;
                 if(code==301 || code==302 || code==303 || code==307 || code==308){
                     url=new Uri(uri,response.Headers["Location"]).AbsoluteUri;continue;
@@ -230,11 +352,13 @@ static partial class Worker {
             throw new InvalidDataException();
         return plan;
     }
-    internal static void FinishRemoval(Plan plan,string backups,string backup,Func<bool> wait){
+    internal static void FinishRemoval(Plan plan,string backups,string backup,Func<bool> wait,
+        Func<string,WorkshopSubscription.Result> unsubscribeLoader=null){
+        Engine.PrepareRemoval(plan);
         if(plan.Version!=Engine.Release)throw new InvalidDataException();
         Engine.VerifyBackup(plan,backups,backup);
         if(!wait())throw new TimeoutException(UiText.RemoveTimeout);
-        Engine.Apply(plan,Mode.Remove,backups,null,backup);
+        Engine.Apply(plan,Mode.Remove,backups,null,backup,unsubscribeLoader);
     }
     // A check appends up to 128 signed offers after the installed targets.
     // The input count stays unchanged. Offset 4144 holds the number of offers.
@@ -251,6 +375,8 @@ static partial class Worker {
         if(count<1 || count>MaxTargets)throw new InvalidDataException();
         var entries=feed.Load(op==2);
         Put(view,4152,feed.Snapshot);
+        view.Write(4224,feed.Local?1:0);
+        if(op==1)Engine.TrimUpdates(feed.Root,feed.Snapshot,false);
         var local=new HashSet<string>(StringComparer.OrdinalIgnoreCase){VersionCatalog.Loader};
         for(int i=1;i<count;i++){
             int offset=Header+i*Stride;
@@ -348,7 +474,7 @@ static partial class Worker {
                         if(result==4 && publication!=0)
                             view.Write(4216,(int)WorkshopSubscription.AfterInstall(plan.Game,publication));
                         if(op==6 && result==4)
-                            view.Write(4216,(int)WorkshopSubscription.AfterRemoval(plan.Game,id));
+                            view.Write(4216,(int)WorkshopSubscription.AfterRemoval(plan.Game,()=>LocalFeed().CachedPublication(id)));
                         return result;
                     }
                 }

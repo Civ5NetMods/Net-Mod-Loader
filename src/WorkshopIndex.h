@@ -24,6 +24,23 @@ static int verifyIndex(B *bytes,U n){
     if(algorithm)BCryptCloseAlgorithmProvider(algorithm,0);
     return ok;
 }
+// A previous installation can leave a valid but older index. For a locally
+// verified module also honour its embedded mapping until the next sync.
+// No unsigned Workshop IDs are taken from .modinfo or from Lua.
+static int installedProduct(const char *id);
+static void includeInstalled(void){
+    for(U offset=4;offset+sizeof(Publication)<=sizeof workshopSeed && publicationCount<WORKSHOP_MAX;offset+=sizeof(Publication)){
+        Publication seed;
+        for(U j=0;j<sizeof seed;j++)((B*)&seed)[j]=workshopSeed[offset+j];
+        if(!installedProduct(seed.product) || listedProduct(publications.ids,publicationCount,seed.product))continue;
+        U i=0;
+        while(i<publicationCount && (publications.ids[i].low!=seed.low || publications.ids[i].high!=seed.high))i++;
+        if(i==publicationCount){
+            for(U j=0;j<sizeof seed;j++)((B*)&publications.ids[i])[j]=((B*)&seed)[j];
+            publicationCount++;
+        }
+    }
+}
 static void refreshPublications(void){
     W local[260],path[LIMIT];
     IndexFile *buf=HeapAlloc(GetProcessHeap(),0,sizeof(IndexFile));
@@ -44,6 +61,7 @@ static void refreshPublications(void){
         for(U i=0;i<sizeof(workshopSeed);i++)((B*)&publications)[i]=workshopSeed[i];
         publicationCount=validIndex(&publications,sizeof workshopSeed);
     }
+    includeInstalled();
     ReleaseSRWLockExclusive(&publicationsLock);
     if(buf)HeapFree(GetProcessHeap(),0,buf);
 }

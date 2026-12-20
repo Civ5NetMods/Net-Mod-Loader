@@ -179,7 +179,7 @@ sealed class Setup {
         Show("Cancel",true);Btn("Cancel").Focus();
         ActionButton(mode==Mode.Remove?(string)Btn("Remove").Content:UiText.Replace,delegate{plan=shown;Run(mode);});
     }
-    void Run(Mode mode){
+    void Run(Mode mode,string preparedBackup=null){
         if(busy || plan==null)return;
         if(GameRunning()){Scan();return;}
         Plan shown=plan;
@@ -193,20 +193,28 @@ sealed class Setup {
 #else
         string backup=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"NetModLoader\Backups");
 #endif
+        bool handedOff=false;
         Task.Factory.StartNew(delegate{
-            Engine.Apply(shown,mode,backup,i=>Window.Dispatcher.Invoke(new Action(()=>bar.Value=i)));
+            if(mode==Mode.Remove && preparedBackup==null && Handoff.StartRemoval(shown,backup)){
+                handedOff=true;
+                return;
+            }
+            Engine.Apply(shown,mode,backup,i=>Window.Dispatcher.Invoke(new Action(()=>bar.Value=i)),preparedBackup);
             var result=Engine.Inspect(shown.Game,profile);
             if(mode==Mode.Remove?result.Version!=null:!result.Healthy)
                 throw new SetupProblem(UiText.CheckState);
         }).ContinueWith(t=>{
             if(t.IsFaulted){Failure(t.Exception.InnerException,false);return;}
             Screen(false);
+            if(handedOff){Window.Close();return;}
             string title=mode==Mode.Remove?UiText.Removed:
                 shown.OtherChannel?UiText.Replaced:
                 mode==Mode.Update?UiText.Updated:
                 mode==Mode.Repair?UiText.Repaired:UiText.Complete;
-            Message(title,mode==Mode.Remove?UiText.SettingsKept:
-                UiText.StartGame);
+            string detail=mode==Mode.Remove?UiText.SettingsKept:UiText.StartGame;
+            if(shown.Subscription==WorkshopSubscription.Result.Unknown)
+                detail+="\n"+UiText.WorkshopWarning+"Net Mod Loader";
+            Message(title,detail);
             ActionButton(UiText.Finish,Window.Close);
         },TaskScheduler.FromCurrentSynchronizationContext());
     }
@@ -215,6 +223,17 @@ sealed class Setup {
         string docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         if(String.IsNullOrEmpty(docs)){MessageBox.Show(UiText.DocumentsUnavailable);return;}
         string profile=Path.Combine(docs,@"My Games\Sid Meier's Civilization 5");
+        if(args.Length>0 && args[0]=="--remove-copy"){
+            try{
+                string backup;
+                string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"NetModLoader\Backups");
+                var target=Handoff.ReceiveRemoval(args,profile,root,out backup);
+                var resumed=new Setup(profile,new[]{target.Game});
+                resumed.Window.ContentRendered+=delegate{resumed.plan=target;resumed.Run(Mode.Remove,backup);};
+                app.Run(resumed.Window);
+            }catch(Exception e){MessageBox.Show(UiText.Describe(e),"Net Mod Loader");Environment.ExitCode=1;}
+            return;
+        }
         if(args.Length!=0){Handoff.Run(args,profile);return;}
         var ui=new Setup(profile,Engine.Discover());
         ui.Window.ContentRendered+=delegate{ui.Scan();};app.Run(ui.Window);

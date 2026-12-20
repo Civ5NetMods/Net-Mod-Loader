@@ -41,7 +41,7 @@ $fx="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319"
 $flags=@('/nologo','/optimize+','/platform:anycpu','/codepage:65001','/warnaserror+',
  '/resource:Setup.xaml,setup','/r:System.Xaml.dll','/r:System.Windows.Forms.dll',
  "/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\WindowsBase.dll",
- "$project\src\ScreenEdits.cs",'Engine.cs','UiText.cs','Install.cs','WorkshopUpdate.cs','Setup.cs','Handoff.cs',"$out\Channel.cs","$out\Payload.cs")
+ "$project\src\ScreenEdits.cs",'Engine.cs','UiText.cs','Install.cs','WorkshopUpdate.cs','WorkshopSubscription.cs','Setup.cs','Handoff.cs',"$out\Channel.cs","$out\Payload.cs")
 # Render the same emblem as the installer header to a PNG-compressed Windows icon.
 Add-Type -AssemblyName PresentationFramework
 $window=[Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText("$PSScriptRoot\Setup.xaml"))
@@ -69,7 +69,7 @@ $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$exe.sha256","$hash  $name"+[Environment]::NewLine,[Text.Encoding]::ASCII)
 Write-Output "$exe $hash"
 if($Test){
- & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs Queue.cs WorkshopSubscription.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs" "$project\tests\WorkshopTests.cs"
+ & "$fx\csc.exe" /target:exe /define:ISOLATED_TESTS /main:Tests "/out:$out\Tests.exe" @flags "$project\tests\Tests.cs" Update.cs Queue.cs ModulePackage.cs VersionCatalog.cs /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "$project\tests\UpdateTests.cs" "$project\tests\ModuleTests.cs" "$project\tests\WorkshopTests.cs"
  if($LASTEXITCODE){throw 'Tests compilation failed'}
  & "$out\Tests.exe" $Game $out
  if($LASTEXITCODE){throw 'Tests failed'}

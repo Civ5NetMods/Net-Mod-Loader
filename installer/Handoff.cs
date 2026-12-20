@@ -7,6 +7,53 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 static class Handoff {
+    // When launched from MODS, the running setup is itself a removal target.
+    // Run the same verified setup from the normal rollback snapshot. No shell,
+    // free-form deletion path or temporary cleanup script is needed.
+    internal static bool StartRemoval(Plan plan,string backups){
+        string self=typeof(Handoff).Assembly.Location;
+        if(!String.Equals(self,plan.Location(Engine.WorkshopExe),StringComparison.OrdinalIgnoreCase))return false;
+        Engine.PrepareRemoval(plan);
+        if(!plan.Before.ContainsKey(Engine.WorkshopExe))return false;
+        string backup=Engine.CreateBackup(plan,backups);
+        string copy=Path.Combine(backup,Engine.WorkshopExe);
+        string token=Guid.NewGuid().ToString("N");
+        using(var pin=File.OpenRead(copy))
+        using(var ready=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\C5ML.Remove."+token))
+        using(var parent=Process.GetCurrentProcess()){
+            Engine.VerifyBackup(plan,backups,backup);
+            var info=new ProcessStartInfo(copy,"--remove-copy "+parent.Id+" "+token+" "+(Engine.Russian?"ru":"en")){
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=plan.Game};
+            using(var child=Process.Start(info)){
+                for(int i=0;i<120;i++){
+                    if(ready.WaitOne(250))return true;
+                    if(child.HasExited)break;
+                }
+                throw new SetupFileError(UiText.HandoffFailed);
+            }
+        }
+    }
+    internal static Plan ReceiveRemoval(string[] args,string profile,string backups,out string backup){
+        string self=typeof(Handoff).Assembly.Location,suffix="\\"+Engine.WorkshopExe;
+        if(args.Length!=4 || args[0]!="--remove-copy" || !Regex.IsMatch(args[2],@"\A[a-f0-9]{32}\z") ||
+            !self.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+        backup=self.Substring(0,self.Length-suffix.Length);
+        using(var parent=Process.GetProcessById(Int32.Parse(args[1])))
+        using(var ready=EventWaitHandle.OpenExisting(@"Local\C5ML.Remove."+args[2])){
+            var plan=Engine.Inspect(Environment.CurrentDirectory,profile);
+            if(plan.Version==null || plan.Remaining.Count!=0 ||
+               !String.Equals(parent.MainModule.FileName,plan.Location(Engine.WorkshopExe),StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            Engine.PrepareRemoval(plan);
+            if(!plan.Before.ContainsKey(Engine.WorkshopExe))throw new InvalidDataException();
+            Engine.VerifyBackup(plan,backups,backup);
+            if(parent.Handle==IntPtr.Zero)throw new InvalidOperationException();
+            Engine.Russian=args[3]=="ru";
+            ready.Set();
+            if(!parent.WaitForExit(30000) || parent.ExitCode!=0)throw new TimeoutException(UiText.RemoveTimeout);
+            return plan;
+        }
+    }
     public static void Finish(Plan plan,string backup,Func<bool> wait) {
         if(plan.Mode!=Mode.Update)throw new SetupProblem(UiText.NotApplicable);
         if(!wait())throw new TimeoutException(UiText.UpdateTimeout);

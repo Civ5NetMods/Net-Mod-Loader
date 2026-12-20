@@ -10,8 +10,13 @@ using System.Threading;
 internal static class WorkshopSubscription {
     internal enum Result { Unmanaged=0, Absent=1, Removed=2, Unknown=3, Present=4, Added=5 }
     internal static Result Change(ulong publication,Func<ulong,bool> subscribed,Action<ulong> send,Action<int> pause,bool install=false){
-        ulong item=publication;
-        if(item==0 || item==VersionCatalog.LoaderPublication)return Result.Unmanaged;
+        if(publication==0 || publication==WorkshopUpdate.LoaderPublication)return Result.Unmanaged;
+        return ChangeCore(publication,subscribed,send,pause,install);
+    }
+    internal static Result RemoveLoader(Func<ulong,bool> subscribed,Action<ulong> send,Action<int> pause){
+        return ChangeCore(WorkshopUpdate.LoaderPublication,subscribed,send,pause,false);
+    }
+    static Result ChangeCore(ulong item,Func<ulong,bool> subscribed,Action<ulong> send,Action<int> pause,bool install){
         try{
             if(subscribed(item)==install)return install?Result.Present:Result.Absent;
             // Steam may have committed the change even if the reply was lost.
@@ -80,13 +85,23 @@ internal static class WorkshopSubscription {
         return result;
     }
 
-    internal static Result AfterRemoval(string game,string id){
-        try{return Sync(game,Worker.LocalFeed().CachedPublication(id),false);}
+    internal static Result AfterRemoval(string game,Func<ulong> resolve){
+        try{return Sync(game,resolve(),false);}
         catch(Exception){return Result.Unknown;}
     }
     internal static Result AfterInstall(string game,ulong publication){return Sync(game,publication,true);}
-    static Result Sync(string game,ulong publication,bool install){
-        if(publication==0 || publication==VersionCatalog.LoaderPublication)return Result.Unmanaged;
+    internal static Result AfterLoaderRemoval(string game){
+        // A standalone setup launched from Explorer does not inherit Civ V's AppID.
+        string previous=Environment.GetEnvironmentVariable("SteamAppId");
+        try{
+            if(String.IsNullOrEmpty(previous))Environment.SetEnvironmentVariable("SteamAppId","8930");
+            return Sync(game,WorkshopUpdate.LoaderPublication,false,true);
+        }finally{
+            if(String.IsNullOrEmpty(previous))Environment.SetEnvironmentVariable("SteamAppId",previous);
+        }
+    }
+    static Result Sync(string game,ulong publication,bool install,bool loader=false){
+        if(publication==0 || (publication==WorkshopUpdate.LoaderPublication)!=loader || (loader && install))return Result.Unmanaged;
         try{
             if(IntPtr.Size!=8)return Result.Unknown;
             string path=Path.Combine(game,"LaunchPad",Api);
@@ -108,20 +123,22 @@ internal static class WorkshopSubscription {
                 var storage=SteamAPI_ISteamClient_GetISteamRemoteStorage(c,u,p,"STEAMREMOTESTORAGE_INTERFACE_VERSION014");
                 if(storage==IntPtr.Zero)return Result.Unknown;
                 var timer=Stopwatch.StartNew();
-                return Change(publication,item=>Contains(item,start=>{
+                Func<ulong,bool> subscribed=item=>Contains(item,start=>{
                         if(timer.ElapsedMilliseconds>=9000)throw new TimeoutException();
                         return Wait(utils,SteamAPI_ISteamRemoteStorage_EnumerateUserSubscribedFiles(storage,start),1314,616,timer);
-                    }),
-                    item=>{
+                    });
+                Action<ulong> send=item=>{
                         if(timer.ElapsedMilliseconds>=6500)throw new TimeoutException();
                         var request=install?SteamAPI_ISteamRemoteStorage_SubscribePublishedFile(storage,item):
                             SteamAPI_ISteamRemoteStorage_UnsubscribePublishedFile(storage,item);
                         var result=Wait(utils,request,install?1313:1315,16,timer,6500);
                         if(BitConverter.ToUInt64(result,8)!=item)throw new InvalidDataException();
-                    },delay=>{
+                    };
+                Action<int> pause=delay=>{
                         if(timer.ElapsedMilliseconds+delay>=9000)throw new TimeoutException();
                         Thread.Sleep(delay);
-                    },install);
+                    };
+                return loader?RemoveLoader(subscribed,send,pause):Change(publication,subscribed,send,pause,install);
             }finally{SteamAPI_Shutdown();}
         }catch(Exception){return Result.Unknown;}
     }
