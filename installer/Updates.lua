@@ -5,7 +5,7 @@
     -- Session data outlives the overlay and can be rebound after returning from a game.
     local q=session and session.queue
     if not q then
-        q={loader={name="Net Mod Loader",target=0,version="@VERSION@"},states={},offers={},
+        q={loader={name="Net Mod Loader",target=0,version="@VERSION@"},states={},offers={},seenProducts={},
            initial=available and configured,serial=0}
         if session then session.queue=q end
     end
@@ -26,6 +26,17 @@
         for _,spec in pairs(q.offers) do list[#list+1]=spec end
         table.sort(list,function(a,b) return a.id<b.id end)
         for _,spec in ipairs(list) do catalog[#catalog+1]=spec end
+        -- After a removal keep the visible order, even across a refresh or a
+        -- recreated menu. Append newly discovered products in normal order.
+        if q.positions then
+            for _,spec in ipairs(catalog) do
+                if not q.positions[spec.id] then
+                    q.lastPosition=q.lastPosition+1
+                    q.positions[spec.id]=q.lastPosition
+                end
+            end
+            table.sort(catalog,function(a,b) return q.positions[a.id]<q.positions[b.id] end)
+        end
     end
     local function syncOffers(items)
         local nextOffers={}
@@ -56,7 +67,13 @@
         return not e.locked and e.next==nil and (e.cold or (e.scripts and e.state=="ready") or e.reopen and (e.state=="off" or e.stop and e.state=="ready")) or false
     end
     local function closing() return q.exiting==true end
-    changing=function(spec) return closing() or details or applying() or removing(states[spec]) or (states[spec].job and states[spec].job.live) end
+    -- Only network checks change the set of selectable releases. A local
+    -- comparison may run while the user queues another action.
+    local rescan=16
+    local function checkingCatalog()
+        return q.refresh or q.revalidate or (q.active and q.active.check and q.active.op~=rescan) or false
+    end
+    changing=function(spec) return closing() or details or removing(states[spec]) or (states[spec].job and states[spec].job.live) end
     local function candidates()
         local wanted={}
         if session and session.status=="done" and not removing(states[loader]) then
@@ -128,7 +145,7 @@
     local function draw(s,status,button,label,remove,restore,downloads)
         local msg,action=fields(s)
         local gone=removing(s) and true or false
-        local blocked=removing(states[loader]) or (q.active and q.active.check)
+        local blocked=removing(states[loader]) or checkingCatalog()
         if s.spec~=loader then status:SetColorByName(updateColor(s)) end
         status:SetText(msg)
         label:SetText(action or "")
@@ -140,7 +157,7 @@
             canLive(s) and uiText.updateNow or uiText.onExit)
         remove:SetHide(s.spec.offer==true or s.job~=nil)
         local conflict=s.spec==loader and downloads>0
-        remove:SetDisabled(not s.managed or closing() or conflict or applying())
+        remove:SetDisabled(not s.managed or closing() or conflict)
         remove:SetToolTipString(conflict and uiText.cancelFirst or
             canLive(s) and uiText.removeNow or uiText.queueRemoval)
         restore:SetHide(not gone or s.job.installing==true)
@@ -154,7 +171,7 @@
         local jobs,downloads,onExit=pending()
         local changed=onExit>0 or switchesChanged()
         Controls.C5MLOpen:SetText(caption..(count>0 and " ("..count..")" or ""))
-        local checking=q.refresh or (q.active and q.active.check)
+        local checking=checkingCatalog()
         Controls.C5MLRefreshLabel:SetText(checking and uiText.checking or uiText.refresh)
         local reason=not configured and "offline-build" or closing() and "exit" or checking and "checking"
             or type(query)~="function" and "no-worker" or not available and "no-callback" or "ready"
@@ -253,7 +270,7 @@
             if not s.job then return true end
         elseif s.job then return false
         elseif op==4 then
-            if not configured or not hasUpdate(s) or removing(states[loader]) or (q.active and q.active.check) then return false end
+            if not configured or not hasUpdate(s) or removing(states[loader]) or checkingCatalog() then return false end
         elseif s.spec.offer then return false end
         local request=op==4 and withSubscription(s) and 14 or op
         if not send(request,s.spec.target) then
@@ -296,7 +313,7 @@
     end
     -- Merge only new or still-unloaded records. A running entry owns its original
     -- DLL and callbacks for the whole session, even if its folder changes.
-    discover=function()
+    discover=function(appliedId)
         if not available and connect then connect() end
         if not session or session.status~="done" or type(query)~="function" or session.activating or closing() then return end
         local ok,list,rejected=pcall(readInstalled)
@@ -304,12 +321,14 @@
         session.rejected=rejected
         q.warning=nil
         local seen,known,changed={},{},false
-        local signature={}
-        for i,spec in ipairs(list) do signature[i]=spec.id.."@"..spec.version end
-        signature=table.concat(signature,",")
-        if q.inventory and signature~=q.inventory then changed=true end
-        q.inventory=signature
-        for _,spec in ipairs(list) do seen[spec.id]=spec end
+        for _,spec in ipairs(list) do
+            seen[spec.id]=spec
+            if q.inventory and (not q.inventory[spec.id] or q.inventory[spec.id].version~=spec.version) then changed=true end
+        end
+        for id in pairs(q.inventory or {}) do
+            if not seen[id] then changed=true end
+        end
+        q.inventory=seen
         for i=#installed,1,-1 do
             local old=installed[i]
             local current=seen[old.id]
@@ -335,12 +354,21 @@
                     state=spec.problem or (not saved and "storage" or (on and "inactive" or "off"))}
                 installed[#installed+1]=spec
                 init(spec)
+                -- Signed modules can appear outside the loader (e.g. Workshop).
+                -- An unknown product gets at most one lookup per session. A
+                -- startup or manual check already in flight covers it too.
+                if not q.seenProducts[id] and not spec.problem and states[spec].managed and configured then
+                    q.seenProducts[id]=true
+                    if id~=appliedId and not offer and q.hasCatalog and not q.initial and not checkingCatalog() then
+                        q.revalidate=true
+                    end
+                end
                 log("discovered "..id.."="..entry(spec).state)
                 changed=true
             end
         end
         if changed then
-            if available and configured then q.initial=true end
+            if q.hasCatalog or (q.active and q.active.check) then q.rescan=true end
             rebuild()
         end
         return true
@@ -382,21 +410,30 @@
         if a.check then
             if x.state==0 then return end
             log("catalog op="..tostring(a.op).." result="..tostring(x.state).." cached="..tostring(x.cached))
-            q.checkError=x.state~=1 and x.state or nil
+            if a.op~=rescan or x.state~=1 then q.checkError=x.state~=1 and x.state or nil end
             if x.state~=1 and q.hasCatalog then
                 -- Preserve the last verified offers and their native handles.
+                if a.reconcile and a.op~=rescan then q.rescan=true end
+                if a.op==rescan then
+                    for _,item in pairs(states) do
+                        if item.state==0 then item.state=x.state==7 and 7 or 5 end
+                    end
+                end
                 q.active=nil
                 render()
                 return
             end
-            if x.state==1 then
+            if x.state~=1 then
+                q.rescan=false
+            else
                 q.hasCatalog=true
-                q.revalidate=x.cached==1
+                if a.op==1 and x.cached==1 then q.revalidate=true end
             end
             syncOffers(x.items)
             for spec,item in pairs(states) do
                 if item.managed then
                     local row=x.items and x.items[spec.target]
+                    if row and spec.id then q.seenProducts[spec.id]=true end
                     if row and row.workshop~=nil then spec.workshop=row.workshop==1 end
                     item.state=row and row.state or (x.state==7 and 7 or 5)
                     item.version=row and row.version
@@ -407,14 +444,14 @@
                 end
             end
         elseif a.live then
-            if x.state~=0 then completeLive(a,x.state==4,x.workshop) end
+            if x.state~=0 then completeLive(a,x.state==4,x) end
             return
         elseif a.installing then
             if x.state==0 then return end
             a.item.job=nil
             a.item.installError=x.state~=4
             if x.workshop then log("Workshop install "..a.item.spec.id.." result="..x.workshop) end
-            discover()
+            discover(x.state==4 and a.item.spec.id or nil)
             if x.state==4 and not session.items[a.item.spec.id] then
                 q.warning="catalog"
                 q.offers[a.item.spec.id],states[a.item.spec]=nil,nil
@@ -448,12 +485,13 @@
             if j and not j.failed and (j.live or j.op==4 and not j.ready) and
                 (not first or j.serial<first.job.serial) then first=s end
         end
-        if q.refresh or ((q.initial or q.revalidate) and not first) then
-            -- Even an immediate manual click must retain offline fallback.
-            -- A local hit schedules op 2, a cold miss already goes online.
-            local op=q.initial and 1 or 2
-            q.initial=false;q.refresh=false;q.revalidate=false
-            q.active={target=0,check=true,op=op}
+        if q.refresh or ((q.initial or q.revalidate or q.rescan) and not first) then
+            if q.refresh then discover() end
+            -- A check covers all changes known at launch. Changes observed
+            -- while it runs need only another comparison against its result.
+            local op=q.initial and 1 or (q.refresh or q.revalidate) and 2 or rescan
+            q.active={target=0,check=true,op=op,reconcile=q.rescan}
+            q.initial,q.refresh,q.revalidate,q.rescan=false,false,false,false
             renderUpdates()
             poll(op)
         elseif first and first.job.live and (first.job.op==5 or first.job.ready) then
@@ -521,8 +559,7 @@
         elseif canLive(s) and change(s,5) then render();advance() end
     end)
     click(Controls.C5MLRefresh,function()
-        if not available or not configured or details or closing() or (q.active and q.active.check) then return end
-        discover()
+        if not available or not configured or details or closing() or checkingCatalog() then return end
         q.refresh=true
         renderUpdates()
         advance()
@@ -540,7 +577,7 @@
         click(Controls["C5MLModUpdate"..row],function() action(at(row)) end)
         click(Controls["C5MLRemove"..row],function()
             local s=at(row)
-            if not s or applying() then return end
+            if not s or s.job or s.spec.offer then return end
             if canLive(s) then
                 dialog(s,true)
             elseif change(s,5) then render() end
@@ -556,7 +593,11 @@
         if closing() or elapsed<(started and 0.25 or 1.5) then return end
         elapsed=0
         pollStops()
-        if q.active then poll(0) else advance() end
+        if q.active then
+            local live=q.active.live
+            poll(0)
+            if live and not q.active then advance() end
+        else advance() end
     end
     -- The first menu may be transient. Retry missing bindings when the
     -- panel opens and rebuild previously unmanaged rows in the shared queue.

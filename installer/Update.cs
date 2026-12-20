@@ -33,8 +33,8 @@ sealed class ReleaseFeed {
         if(Engine.Sha(file)!=digest)throw new InvalidDataException();
         return VersionCatalog.Verify(file,updates,modules);
     }
-    // The local pass is immediately usable, even offline. The UI schedules
-    // one independent network pass for every local hit, regardless of age.
+    // A cached startup result schedules one background check. Inventory
+    // changes bypass Load entirely and use Pinned, with no network fallback.
     public bool Local {get;private set;}
     static byte[] ReadBounded(string path,int limit){
         Engine.SafePath(path);
@@ -373,10 +373,16 @@ static partial class Worker {
     internal static int CheckAll(MemoryMappedViewAccessor view,ReleaseFeed feed,int op,string loaderVersion,string pin){
         int count=view.ReadInt32(4140);
         if(count<1 || count>MaxTargets)throw new InvalidDataException();
-        var entries=feed.Load(op==2);
-        Put(view,4152,feed.Snapshot);
-        view.Write(4224,feed.Local?1:0);
-        if(op==1)Engine.TrimUpdates(feed.Root,feed.Snapshot,false);
+        Dictionary<string,ReleaseInfo> entries;
+        if(op==1 && view.ReadByte(4228)==1){
+            entries=feed.Pinned(ReadText(view,4152,64));
+            view.Write(4224,0);
+        }else{
+            entries=feed.Load(op==2);
+            Put(view,4152,feed.Snapshot);
+            view.Write(4224,feed.Local?1:0);
+            if(op==1)Engine.TrimUpdates(feed.Root,feed.Snapshot,false);
+        }
         var local=new HashSet<string>(StringComparer.OrdinalIgnoreCase){VersionCatalog.Loader};
         for(int i=1;i<count;i++){
             int offset=Header+i*Stride;
@@ -402,6 +408,11 @@ static partial class Worker {
                 var u=new Update(feed,i==0?loaderVersion:installed.ToString(),i==0?null:id);
                 state=u.Run(op,"",null,x=>Show(view,offset,x),null,package,null,entries);
             }catch(InvalidDataException){state=7;}catch(IOException){state=5;}catch(CryptographicException){state=7;}
+            // A local build may be ahead of the catalog. Keep the published
+            // release for reinstall, without relabeling the installed build.
+            bool ahead=installed>0 && state==1 && Int32.Parse(entries[id].version)<installed;
+            if(ahead)Show(view,offset,entries[id]);
+            view.Write(offset+4136,ahead?1:0);
             view.Write(offset+4096,state);
         }
         return 1;

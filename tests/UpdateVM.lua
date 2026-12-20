@@ -86,7 +86,7 @@ local function run(ru,offline,mode,language)
                 pending={op=op,target=target}
                 return 1
             end
-            if op>=4 then
+            if op>=4 and op~=16 then
                 calls[#calls+1]=target..":"..op
                 if op==8 and mode=="gameFailure" then return 0 end
                 return 1
@@ -105,9 +105,16 @@ local function run(ru,offline,mode,language)
                 additions[#additions+1]={id=id,name=id=="SecondMod" and "Second Mod" or "Another Mod",workshop=target==129 and 1 or 0,target=#additions+1,version=1,enabled=8,api=1}
                 return {state=4,target=target}
             end
-            if p==1 or p==2 then
+            if p==1 or p==2 or p==16 then
                 assert(target==0)
                 if mode=="unavailable" then return {state=5,target=0} end
+                if mode=="inventory" then
+                    if p==2 and #calls>3 then return {state=5,target=0} end
+                    local rows={[0]={state=1}}
+                    if #additions==0 then rows[129]={id="Listed",state=2,version="1.0.0"} end
+                    for _,m in ipairs(additions) do rows[m.target]={state=m.id=="Listed" and 1 or 9} end
+                    return {state=1,target=0,cached=p==1 and 1 or 0,items=rows}
+                end
                 if mode=="cached" then
                     if #calls==2 then return {state=5,target=0} end
                     local rows={[0]={state=1,version="0.9.9"},[1]={state=1,version=p==1 and "" or "1.0.6"},
@@ -143,6 +150,29 @@ local function run(ru,offline,mode,language)
         if slot.items.HostGuard then
             slot.items.HostGuard.enabled=false
             slot.items.HostGuard.state="off"
+        end
+    end
+    if mode=="sequence" then
+        slot.order,slot.items,slot.live={},{},true
+        for i,id in ipairs({"HostGuard","NetSystemFixes"}) do
+            local spec={id=id,name=i==1 and "Host Guard" or "Net System Fixes",version=1,
+                        releaseVersion=i==1 and "1.0.6" or "0.2.0",target=i,api=1}
+            slot.order[i],additions[i]=spec,spec
+            slot.items[id]={enabled=true,cold=true,state="inactive"}
+        end
+        local update=slot.update
+        slot.update=function(op,target)
+            if op==11 then local r=update(op,target);r.live=1;return r end
+            if op==13 then
+                assert(not pending and additions[1].target==target)
+                pending={op=op,target=target}
+            elseif op==0 and pending.op==13 then
+                assert(pending.target==target)
+                pending=nil
+                local spec=table.remove(additions,1)
+                return {state=4,workshop=2,offer=128+target,listed=1,version=spec.releaseVersion,target=target}
+            end
+            return update(op,target)
         end
     end
     UI={ExitGame=function()closed=closed+1 end}
@@ -258,6 +288,58 @@ local function run(ru,offline,mode,language)
             return
         end
         tick();tick()
+        if mode=="inventory" then
+            local function change(list)
+                press("Close")
+                additions=list
+                press("Open")
+                for i=1,10 do tick() end
+            end
+            tick() -- startup network request in flight
+            local known={id="Listed",name="Listed",version=1,api=1,target=7}
+            local late={id="Late",name="Late",version=1,api=1,target=8}
+            change({known,late})
+            assert(table.concat(calls,",")=="0:1,0:2,0:16",table.concat(calls,","))
+            change({})
+            change({known})
+            assert(table.concat(calls,",")=="0:1,0:2,0:16,0:16,0:16",table.concat(calls,","))
+            local newer={id="Listed",name="Listed",version=2,api=1,target=7}
+            change({newer})
+            assert(#calls==6 and calls[6]=="0:16","known version change must stay local")
+            known=newer
+            local unknown={id="NewMod",name="New Mod",version=1,api=1,target=9}
+            change({known,unknown}) -- one failed network lookup, then local fallback
+            assert(calls[7]=="0:2" and calls[8]=="0:16" and #calls==8)
+            change({known,unknown})
+            change({known})
+            change({known,unknown})
+            assert(#calls==10 and calls[9]=="0:16" and calls[10]=="0:16")
+            press("Refresh");tick()
+            assert(#calls==11 and calls[11]=="0:2")
+            return
+        end
+        if mode=="sequence" then
+            local missing=ru and "Не установлен" or "Not installed"
+            press("Remove1");press("Install")
+            press("Toggle2");assert(not slot.items.NetSystemFixes.enabled)
+            press("Remove2");press("Install")
+            assert(table.concat(calls,",")=="0:1,1:5,1:13,2:5")
+            tick()
+            assert(Controls.C5MLName1.text=="Host Guard  v1.0.6" and Controls.C5MLState1.text==missing)
+            assert(not Controls.C5MLModUpdate1.hidden and not Controls.C5MLModUpdate1.disabled)
+            assert(Controls.C5MLClose.disabled and pending.target==2)
+            tick()
+            assert(Controls.C5MLName2.text=="Net System Fixes  v0.2.0" and Controls.C5MLState2.text==missing)
+            press("Close");press("Open")
+            for i=1,5 do
+                tick()
+                assert(not Controls.C5MLRefresh.disabled and not Controls.C5MLModUpdate1.disabled and not Controls.C5MLModUpdate2.disabled)
+            end
+            assert(table.concat(calls,",")=="0:1,1:5,1:13,2:5,2:13")
+            press("ModUpdate1")
+            assert(calls[6]=="129:14" and calls[7]=="129:3")
+            return
+        end
         if mode=="reconnect" then
             assert(calls[1]=="0:1" and not Controls.C5MLRefresh.disabled and not Controls.C5MLRemoveLoader.disabled)
             press("Refresh");tick()
@@ -265,6 +347,7 @@ local function run(ru,offline,mode,language)
             return
         end
         if mode=="cached" then
+            assert(Controls.C5MLRefresh.disabled)
             assert(Controls.C5MLName1.text=="Host Guard  v1.0.6" and calls[1]=="0:1")
             tick()
             assert(Controls.C5MLRefresh.disabled and calls[2]=="0:2")
@@ -305,6 +388,7 @@ local function run(ru,offline,mode,language)
             assert(Controls.C5MLState1.text==inactive and Controls.C5MLState2.text==inactive)
             assert(Controls.C5MLState1.color=="Gold_Medal" and Controls.C5MLState2.color=="Gold_Medal")
             assert(#slot.order==2 and #additions==2 and Controls.C5MLRow3.hidden)
+            assert(table.concat(calls,",")=="0:1,129:14,129:3,130:4,129:10,130:3,130:10,0:16",table.concat(calls,","))
             assert(Controls.C5MLApply.hidden and not Controls.C5MLActivate.hidden and not Controls.C5MLOn2.hidden)
             assert(activations==0 and closed==0)
             press("Remove1")
@@ -439,7 +523,7 @@ for _,ru in ipairs({true,false}) do
     run(ru,true,"gameQueue")
     run(ru,true,"gameFailure")
     run(ru,true,"loader")
-    for _,mode in ipairs({"reconnect","cached","offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
+    for _,mode in ipairs({"inventory","sequence","reconnect","cached","offline","queued","toggle","cancel","loader","count","refresh","current","unavailable","install","workshop","offers"}) do
         run(ru,mode=="offline",mode)
     end
 end

@@ -21,6 +21,22 @@ __declspec(dllexport) int TestMetadata(VM *L){
     displayRelease(L,7);
     return 1;
 }
+__declspec(dllexport) int TestReoffer(VM *L){
+    Target *first=targets+1,*second=targets+2;
+    first->id[0]='A';first->state=1;first->version[0]='7';
+    second->id[0]='B';second->state=9;second->version[0]='2';
+    if(restoreOffer(1))return 0;
+    catalogDigest[0]='F';
+    targets[MAX_TARGETS].pending=4;
+    targets[MAX_TARGETS+1].present=1;
+    U a=restoreOffer(1);
+    if(a!=MAX_TARGETS+2||restoreOffer(1)!=a||restoreOffer(2)||!schedule(4,a))return 0;
+    if(targets[a].chosen[0]!='7'||targets[a].digest[0]!='F'||restoreOffer(1))return 0;
+    second->state=3;
+    U b=restoreOffer(2);
+    if(b!=a+1||targets[b].id[0]!='B'||targets[b].state!=2||!schedule(4,b))return 0;
+    lua_pushinteger(L,1);return 1;
+}
 __declspec(dllexport) int TestRefresh(VM *L){
     refreshPublications();
     lua_pushinteger(L,(int)publicationCount);
@@ -43,6 +59,8 @@ __declspec(dllexport) int TestRefresh(VM *L){
  [void][IO.Directory]::CreateDirectory("$Native\MODS")
  # Keep one loaded DLL for the whole test, including repeated catalog refreshes.
  [PathVM]::Check(@"
+local reoffer=assert(package.loadlib([==[$Native\TestIndex.dll]==],"TestReoffer"))
+assert(reoffer()==1,"reinstall handles and pinned releases")
 local refresh=assert(package.loadlib([==[$Native\TestIndex.dll]==],"TestRefresh"))
 local metadata=assert(package.loadlib([==[$Native\TestIndex.dll]==],"TestMetadata"))
 local function version(rev,value)

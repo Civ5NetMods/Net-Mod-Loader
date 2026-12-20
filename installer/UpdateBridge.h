@@ -95,6 +95,12 @@ static void releaseMap(void){
     view=0;mapping=0;
 }
 static int launch(U op){
+    // Local inventory changes reuse the session's verified catalog.
+    int rescan=op==16;
+    if(rescan){
+        if(!catalogDigest[0])return 0;
+        op=1;
+    }
     W id[12],name[LIMIT/2];U i=0;
     decimal(id,GetCurrentProcessId());
     const W *prefix=op==8?L"Local\\C5ML.Queue.":L"Local\\C5ML.Update.";
@@ -134,6 +140,10 @@ static int launch(U op){
                 for(i=0;i<4;i++)row[4132+i]=(B)(targets[t].installed>>(8*i));
             }
             view[4140]=(B)count;
+            if(rescan){
+                view[4228]=1;
+                for(i=0;i<64;i++)view[4152+i]=catalogDigest[i];
+            }
         }
         if(op>=3&&op<=6){
             Target *a=targets+active;
@@ -232,7 +242,7 @@ static void pushBatch(VM *L){
             copyField(targets[t].version,16,offset+4);
             copyField(enNotes,sizeof enNotes,offset+32);
             copyField(ruNotes,sizeof ruNotes,offset+2048);
-            str(L,"version",targets[t].version);str(L,"notes",enNotes);str(L,"notesRu",ruNotes);
+            str(L,"version",num(view+offset+4136)?"":targets[t].version);str(L,"notes",enNotes);str(L,"notesRu",ruNotes);
         }
         lua_rawseti(L,-2,(int)t);
     }
@@ -269,9 +279,34 @@ static int schedule(U op,U t){
     a->pending=op;
     return 1;
 }
+// A successful live removal changes only the local inventory. Reuse the
+// verified catalog snapshot and never overwrite a queued download's handle.
+static U restoreOffer(U retired){
+    Target *old=targets+retired;
+    if(!catalogDigest[0]||installedProduct(old->id))return 0;
+    U slot=0;
+    for(U t=MAX_TARGETS;t<SLOTS;t++){
+        Target *a=targets+t;
+        if(!a->present&&!a->pending){
+            if(!slot)slot=t;
+            continue;
+        }
+        U i=0;
+        while(i<32&&a->id[i]==old->id[i])i++;
+        // A newly installed module can still have its original offer.
+        if(i==32)return !a->pending&&a->present&&(a->state==2||a->state==3)?t:0;
+    }
+    if(!slot||old->state<1||old->state>3||!old->version[0])return 0;
+    Target *a=targets+slot;
+    for(U i=0;i<32;i++)a->id[i]=old->id[i];
+    for(U i=0;i<16;i++)a->version[i]=old->version[i];
+    a->state=2;
+    a->present=1;
+    return slot;
+}
 // 0 poll, 1 cached check, 2 refresh, 3 download a queued package.
 static int update(VM *L){
-    U op=(U)lua_tointeger(L,1),t=(U)lua_tointeger(L,2),code=5,workshop=0;
+    U op=(U)lua_tointeger(L,1),t=(U)lua_tointeger(L,2),code=5,workshop=0,offer=0;
     if(op==11&&!t)return scanCatalog(L,1);
 #ifdef CML_MANAGED
     if(op==15)return controller(L,t);
@@ -306,8 +341,8 @@ static int update(VM *L){
         if(queued)targets[t].subscribe=1;
         lua_pushinteger(L,queued);return 1;
     }
-    if(op>=4){lua_pushinteger(L,schedule(op,t));return 1;}
-    if((op==1||op==2)&&t)return 0;
+    if(op>=4&&op!=16){lua_pushinteger(L,schedule(op,t));return 1;}
+    if((op==1||op==2||op==16)&&t)return 0;
     if(process&&(!GetExitCodeProcess(process,&code)||code!=259)){
         result=code>=1&&code<=9?code:5;
         int batch=operation<=2;
@@ -319,6 +354,7 @@ static int update(VM *L){
             retireInstance(active);
 #endif
             targets[active].installed=0;
+            if(operation==6)offer=restoreOffer(active);
             targets[active].state=0;
         }
         else if(result==3&&targets[active].pending==4)targets[active].state=3;
@@ -332,6 +368,11 @@ static int update(VM *L){
     lua_createtable(L,0,4);
     integer(L,"state",process?0:result);integer(L,"op",operation);integer(L,"target",active);
     integer(L,"progress",view?num(view):0);
+    if(offer){
+        integer(L,"offer",offer);
+        str(L,"version",targets[offer].version);
+        integer(L,"listed",managedProduct(targets[offer].id));
+    }
     if(workshop)integer(L,"workshop",workshop);
     return 1;
 }

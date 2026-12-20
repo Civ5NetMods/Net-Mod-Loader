@@ -42,7 +42,7 @@
         log("live update "..id.."="..result)
         if result~="done" then q.warning=result end
     end
-    local function completeLive(a,success,workshop)
+    local function completeLive(a,success,reply)
         local s,spec=a.item,a.item.spec
         local id=spec.id
         local remove=a.job.op==5
@@ -59,13 +59,27 @@
                 if old==spec then a.position=i;table.remove(installed,i);break end
             end
             session.items[id],states[spec]=nil,nil
-            rebuild()
-            q.initial=available and configured
             if remove then
-                reportWorkshop(id,workshop)
+                if not q.positions then
+                    q.positions,q.lastPosition={},#catalog
+                    for i,row in ipairs(catalog) do q.positions[row.id]=i end
+                end
+                if q.inventory then q.inventory[id]=nil end
+                if reply.offer then
+                    local offer={id=id,name=spec.name,offer=true,target=reply.offer,workshop=reply.listed==1}
+                    q.offers[id]=offer
+                    init(offer)
+                    local item=states[offer]
+                    item.state,item.version=2,reply.version
+                    item.notes,item.notesRu=s.notes,s.notesRu
+                end
+                rebuild()
+                reportWorkshop(id,reply.workshop)
                 log("removed "..id)
+            else
+                rebuild()
+                if discover(id) then finishRevision(a,spec) end
             end
-            if discover() and not remove then finishRevision(a,spec) end
         end
         render()
     end

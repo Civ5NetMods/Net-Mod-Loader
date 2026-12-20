@@ -19,6 +19,7 @@ local function exercise(run,hostCode,panelCode,action,main)
             prefs=disabled and {Enabled_HostGuard="0"} or {}}
         local phase="empty"
         local fail,upgrade=false,false
+        local requests={}
         local function publish()
             assert(os.rename(dll..".stage",dll))
             opt.none,phase=false,"installed"
@@ -27,7 +28,8 @@ local function exercise(run,hostCode,panelCode,action,main)
             if op==11 then
                 local items=opt.none and {} or {{id="HostGuard",name="Host Guard",version=opt.revision,enabled=1,api=1,target=1}}
                 return {ok=1,rejected=0,live=1,items=items,workshopFilter=2,workshopReads=0,workshopPresent=0,workshopErrors=0}
-            elseif op==1 or op==2 then
+            elseif op==1 or op==2 or op==16 then
+                requests[#requests+1]=op
                 local items={[0]={state=1}}
                 items[opt.none and 129 or 1]={id="HostGuard",workshop=1,state=(opt.none or upgrade) and 2 or 1,version=upgrade and "1.0.1" or "1.0.0"}
                 return {state=1,target=0,items=items}
@@ -49,7 +51,7 @@ local function exercise(run,hostCode,panelCode,action,main)
                     assert(os.rename(dll,dll..".stage"))
                     if remove then opt.none=true;phase="empty"
                     else opt.revision=2;upgrade=false;publish() end
-                    return {state=4,target=target,workshop=remove and (disabled and 3 or workshop and 2 or 1) or nil}
+                    return {state=4,target=target,offer=remove and 129 or nil,version="1.0.1",listed=1,workshop=remove and (disabled and 3 or workshop and 2 or 1) or nil}
                 end
             end
             assert(target==129)
@@ -156,6 +158,7 @@ local function exercise(run,hostCode,panelCode,action,main)
         ui.C5MLOpen.click()
         assert(ui.C5MLFooter.text=="",ui.C5MLFooter.text)
         assert(not ui.C5MLModUpdate1.hidden and ui.C5MLApply.hidden)
+        assert(table.concat(requests,",")=="1,16,2,16",table.concat(requests,","))
         idle()
         assert(os.rename(dll..".stage",dll))
     end

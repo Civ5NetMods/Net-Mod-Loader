@@ -160,6 +160,21 @@ static class UpdateTests {
                     view.ReadInt32(first+128*Worker.Stride)==9,"batch states");
                 Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==1 && view.ReadInt32(4224)==1,"local pass requests revalidation");
                 Check(Worker.CheckAll(view,feed,2,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4224)==0 && view.ReadInt32(4144)==0,"manual refresh all");
+                view.Write(4228,(byte)1);
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==2 &&
+                    view.ReadInt32(4224)==0 && view.ReadInt32(first+Worker.Stride)==2,"pinned inventory comparison");
+                var absent=Encoding.ASCII.GetBytes(new string('F',64));
+                view.WriteArray(4152,absent,0,64);
+                bool missingSnapshot=false;
+                try{Worker.CheckAll(view,feed,1,fixtureVersion,pin);}
+                catch(FileNotFoundException){missingSnapshot=true;}
+                Check(missingSnapshot && hits==2,"no fallback request for missing snapshot");
+                view.Write(4228,(byte)0);
+                int host=Worker.Header+Worker.Stride;
+                view.Write(host+4132,9999);
+                view.Write(host+4,(byte)0);
+                Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && view.ReadInt32(host+4096)==1 &&
+                    view.ReadInt32(host+4136)==1 && view.ReadByte(host+4)!=0,"keep catalog version for reinstall only");
                 view.Write(4140,1);
                 Check(Worker.CheckAll(view,feed,1,fixtureVersion,pin)==1 && hits==2 && view.ReadInt32(4144)==1,"discover missing module");
                 int offer=Worker.Header+Worker.Stride;
