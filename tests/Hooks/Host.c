@@ -54,8 +54,18 @@ static int observe(C5MLCall *f){
     f->result=99;
     return 1;
 }
+static void __thiscall originalPair(void *self,void *object,U value){
+    CHECK(self==&step && object==buf);
+    observed=(int)value;
+}
+static int consumePair(C5MLCall *f){
+    CHECK(f->self==&step && f->args[0]==(U)buf && f->caller);
+    if(f->args[1]==2)return 1;
+    ++f->args[1];
+    return 0;
+}
 #pragma section(".rdata$lab",read)
-__declspec(allocate(".rdata$lab")) static void *volatile table[]={original1,original3,original0};
+__declspec(allocate(".rdata$lab")) static void *volatile table[]={original1,original3,original0,originalPair};
 static C5MLHook one={C5ML_VOID_WORD,(void**)&table[0],original1,0};
 static C5MLHook three={C5ML_INT_PTR_PTR_WORD,(void**)&table[1],original3,0};
 static const C5MLHooks *bind(Module *m,C5MLHook *h,const char *name){
@@ -116,5 +126,17 @@ void start(void){
     CHECK(saved0(&step)==2 && observed==2);
     CHECK(c5mlDrain(&a.life,a.life.generation) && c5mlDetach(&a.bindings));
     CHECK(table[2]==original0 && saved0(&step)==3 && observed==2);
+    C5MLHook pair={C5ML_VOID_PTR_WORD,(void**)&table[3],originalPair,consumePair};
+    set.items=&pair;
+    CHECK(c5mlAttach(&a.bindings,&a.life,&set));
+    C5MLVoid2 savedPair=table[3];
+    savedPair(&step,buf,1);
+    CHECK(observed==1 && c5mlPublish(&a.life));
+    savedPair(&step,buf,2);
+    CHECK(observed==1);
+    savedPair(&step,buf,3);
+    CHECK(observed==4 && c5mlDrain(&a.life,a.life.generation) && c5mlDetach(&a.bindings));
+    savedPair(&step,buf,5);
+    CHECK(observed==5 && table[3]==originalPair);
     ExitProcess(0);
 }
