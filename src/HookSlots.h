@@ -21,6 +21,7 @@ typedef struct {
 } C5MLBindings;
 typedef void (__thiscall *C5MLVoid1)(void *,unsigned);
 typedef void (__thiscall *C5MLVoid2)(void *,void *,unsigned);
+typedef void (__thiscall *C5MLVoid3)(void *,void *,unsigned,unsigned);
 typedef int (__thiscall *C5MLInt3)(void *,void *,const void *,unsigned);
 typedef int (__thiscall *C5MLInt0)(void *);
 static int c5mlInvoke(C5MLRoute *route,C5MLCall *f){
@@ -52,6 +53,10 @@ static void __thiscall forwardPair##i(void *self,void *object,unsigned value){ \
     C5MLCall f={self,__builtin_return_address(0),{(unsigned)object,value,0},0}; \
     if(!c5mlInvoke(routes+i,&f))((C5MLVoid2)routes[i].original)(self,(void*)f.args[0],f.args[1]); \
 } \
+static void __thiscall forwardWords##i(void *self,void *object,unsigned a,unsigned b){ \
+    C5MLCall f={self,__builtin_return_address(0),{(unsigned)object,a,b},0}; \
+    if(!c5mlInvoke(routes+i,&f))((C5MLVoid3)routes[i].original)(self,(void*)f.args[0],f.args[1],f.args[2]); \
+} \
 static int __thiscall afterInt##i(void *self){ \
     int result=((C5MLInt0)routes[i].original)(self); \
     C5MLCall f={self,__builtin_return_address(0),{0,0,0},(unsigned)result}; \
@@ -59,8 +64,8 @@ static int __thiscall afterInt##i(void *self){ \
     return result; \
 }
 C5ML_ROUTES(C5ML_THUNKS)
-#define C5ML_ROW(i) {forwardVoid##i,forwardInt##i,afterInt##i,forwardPair##i},
-static void *const bridges[][4]={C5ML_ROUTES(C5ML_ROW)};
+#define C5ML_ROW(i) {forwardVoid##i,forwardInt##i,afterInt##i,forwardPair##i,forwardWords##i},
+static void *const bridges[][5]={C5ML_ROUTES(C5ML_ROW)};
 #undef C5ML_ROW
 #undef C5ML_THUNKS
 #undef C5ML_COUNT
@@ -70,7 +75,8 @@ static const void *c5mlConnectHook(const void *p){return p;}
 static C5MLRoute *c5mlRouteFor(const C5MLHook *h){
     if(!h->entry || !h->original || !h->handle ||
        (h->shape!=C5ML_VOID_WORD && h->shape!=C5ML_INT_PTR_PTR_WORD &&
-        h->shape!=C5ML_AFTER_INT0 && h->shape!=C5ML_VOID_PTR_WORD))return 0;
+        h->shape!=C5ML_AFTER_INT0 && h->shape!=C5ML_VOID_PTR_WORD &&
+        h->shape!=C5ML_VOID_PTR_WORD_WORD))return 0;
     for(unsigned i=0;i<sizeof routes/sizeof *routes;i++){
         C5MLRoute *r=routes+i;
         if(!r->entry){
