@@ -1,5 +1,21 @@
 // Verified anchors and loader-owned insertions only. Read the actual UI at install time.
+using System.Text.RegularExpressions;
+
 static partial class Engine {
+// The queue belongs to the same Lua context as the rows. A hidden screen
+// can be reused after the engine has destroyed every row in the stack.
+static string ResetLobbyChat(string s){
+    var queue=Regex.Matches(s,@"(?m)^[ \t]*local\s+g_ChatInstances\s*=\s*\{\s*\}\s*;");
+    var handler=Regex.Matches(s,@"(?m)^function\s+ShowHideHandler\(\s*bIsHide\s*,\s*bIsInit\s*\)");
+    var hide=Regex.Matches(s,@"(?m)^[ \t]*if\s*\(\s*bIsHide\s*\)\s*then[ \t]*\n([ \t]*)Controls\.ChatStack:DestroyAllChildren\(\);[ \t]*\n[ \t]*end\b");
+    var release=Regex.Matches(s,@"(?m)^[ \t]*Controls\.ChatStack:ReleaseChild\(\s*g_ChatInstances\s*\[\s*1\s*\]\.Box\s*\)");
+    // Unknown or ambiguous chat layout: keep the other screen edits.
+    if(queue.Count!=1 || handler.Count!=1 || hide.Count!=1 || release.Count!=1 ||
+        queue[0].Index>=handler[0].Index || handler[0].Index>=hide[0].Index ||
+        hide[0].Index>=release[0].Index)return s;
+    var indent=hide[0].Groups[1];
+    return s.Insert(indent.Index,indent.Value+"g_ChatInstances = {};\n");
+}
 static string Changes(string name,string s){switch(name){
 case "LoadMenu.lua":
 s=Edit(s,"n\n\t\t",100,"69D6C04C5BF77B5668EA8F4BC5D9165E5E3C380F1E44D8647D39C8A6E35DF054",33,28,"cmlHost");
@@ -38,6 +54,7 @@ s=Edit(s,"nHos",100,"C540FA8C839CF41167F95946293EC7A36D4030068EC4E8E6C7EF532A561
 s=Edit(s,"Hand",100,"1DEA9E674AA15C6B70E323687306D50E8224477C6CFC930195DCB40751E11E27",33,0,"    if cmlDispatch(\"input\",uiMsg,wParam) then return true end\n\n");
 s=Edit(s,"wHid",100,"B41657634E00594156E18A32AB049FB05A25AFA86920B580513D54DB4A7E0F23",33,0,"    if bIsHide then cmlDispatch(\"suspend\") end\n\n");
 s=Edit(s,"( Mo",100,"C98E465D77D2736A1564B8B8A11DFCDDAD839613BE55ADC4F60FA01E799B7BE9",33,0,"\n");
+s=ResetLobbyChat(s);
 break;
 case "StagingRoom.xml":
 s=Edit(s,"ton\"",100,"FC08A86D1703B5ABC8D28ADDF62980ED912787FCD6DC2534BBF4187482F7C660",33,0,"\n\n");

@@ -18,6 +18,24 @@ class Tests {
     static void Put(string path,string content){
         Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path,content);
     }
+    static void CheckChatEdit(string game,string room){
+        byte[] before=File.ReadAllBytes(room);
+        string original=File.ReadAllText(room);
+        const string queue="local g_ChatInstances = {};";
+        Action<string,bool> check=(source,expected)=>{
+            Put(room,source);
+            byte[] generated=Engine.Build(game)[Engine.DLC+@"\UI\StagingRoom.lua"];
+            string lua=System.Text.Encoding.UTF8.GetString(generated);
+            Assert(lua.Contains("cmlDispatch(\"suspend\")"),"Independent screen edits");
+            Assert(System.Text.RegularExpressions.Regex.IsMatch(lua,@"(?m)^[ \t]*g_ChatInstances = \{\};$")==expected,"Lobby chat edit");
+        };
+        try {
+            check("-- moved\n"+original,true);
+            check(original+"\n"+queue,false);
+            check(original.Replace(queue,"local otherQueue = {};"),false);
+            check(original.Replace("ChatStack:ReleaseChild","OtherStack:ReleaseChild"),false);
+        } finally { File.WriteAllBytes(room,before); }
+    }
     static Button ButtonOf(Setup ui,string id){return (Button)ui.Window.FindName(id);}
     static bool Visible(Setup ui,string id){return ((UIElement)ui.Window.FindName(id)).Visibility==Visibility.Visible;}
     static void Click(Setup ui,string id){
@@ -137,6 +155,7 @@ class Tests {
         Assert(Engine.Libraries(new[]{steam}).Contains(game),"Old VDF");
         Console.WriteLine("PASS VDF modern + legacy, custom install directory");
         string room=Engine.Source(other,"StagingRoom.lua");
+        CheckChatEdit(other,room);
         File.AppendAllText(room,"-- HostGuard");Reject(()=>Engine.Inspect(other,docs),"Legacy Host Guard");
         File.Copy(Engine.Source(original,"StagingRoom.lua"),room,true);
         string menu=Engine.Source(other,"MainMenu.xml");Put(menu,"<empty/>");
