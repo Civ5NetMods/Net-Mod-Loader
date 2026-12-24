@@ -38,7 +38,8 @@ local function cmlDispatch(event,...)
         local entry=slot.items[spec.id]
         if entry and entry.enabled and entry[kind] and entry.base and (entry.state=="ready" or kind=="Lobby") then
             local item=cmlChildren[entry]
-            if item==nil and (kind=="Session" or (event=="refresh" and Matchmaking.IsHost() and PreGame.IsInternetGame())) then
+            if item==nil and (kind=="Session" or (kind=="InGame" and event=="loaded") or
+                (kind=="Lobby" and event=="refresh" and Matchmaking.IsHost() and PreGame.IsInternetGame())) then
                 item=cmlLoad(entry,kind,spec.id)
             end
             local f=item and item.events[event]

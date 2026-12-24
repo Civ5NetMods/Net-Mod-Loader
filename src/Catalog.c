@@ -173,7 +173,8 @@ static void displayRelease(VM *L,U version){
 static int record(VM *L,Crypto *c,int listing){
     if(!signedRecord(c))return 0;
     U version=num(manifest+4),api=num(manifest+8),flags=num(manifest+12);
-    if(!version||version>0x7fffffffu||!api||api>65535||!(flags&7)||flags>31||((flags&16)&&!(flags&1))||
+    if(!version||version>0x7fffffffu||!api||api>65535||!(flags&39)||flags>63||((flags&16)&&!(flags&1))||
+       ((flags&32)&&((flags&2)||((flags&1)&&!(flags&16))))||
        !field(20,32,0)||!field(52,48,1)||(manifest[100]&&!field(100,48,0)))return 0;
     const B *d=manifest+148;
     const char *why=0;
@@ -181,6 +182,7 @@ static int record(VM *L,Crypto *c,int listing){
     else if(!directoryPath())why="path";
     else if(((flags&1)&&!verified(c,L"Civ5",L".dll",d))||
            ((flags&2)&&(!verified(c,L"C5ML",L"Session.lua",d+32)||!verified(c,L"C5ML",L"Session.xml",d+64)))||
+           ((flags&32)&&(!verified(c,L"C5ML",L"InGame.lua",d+32)||!verified(c,L"C5ML",L"InGame.xml",d+64)))||
            ((flags&4)&&(!verified(c,L"C5ML",L"Lobby.lua",d+96)||!verified(c,L"C5ML",L"Lobby.xml",d+128))))why="integrity";
     lua_createtable(L,0,12);
     str(L,"id",(char*)manifest+20);str(L,"name",(char*)manifest+52);
@@ -202,6 +204,7 @@ static int record(VM *L,Crypto *c,int listing){
     integer(L,"managed",(flags&16)!=0);
     integer(L,"enabled",flags&8);integer(L,"native",flags&1);
     integer(L,"Session",flags&2);integer(L,"Lobby",flags&4);
+    integer(L,"InGame",flags&32);
     str(L,"check",(char*)manifest+100);integer(L,"expected",num(manifest+16));
     if(why)str(L,"problem",why);else if(!listing)str(L,"base",ascii);
     return 1;

@@ -181,6 +181,7 @@ static int controller(VM *L,U t){
     lua_createtable(L,0,8);
     integer(L,"version",s->version);str(L,"base",s->base);
     integer(L,"Session",s->flags&2);integer(L,"Lobby",s->flags&4);
+    integer(L,"InGame",s->flags&32);
     if(s->flags&16){
         str(L,"method",s->method);integer(L,"expected",s->expected);
         lua_pushstring(L,"reopen");lua_pushinteger(L,(int)t);lua_pushinteger(L,(int)s->ticket);

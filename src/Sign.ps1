@@ -43,6 +43,13 @@ function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Versio
  $body=[byte[]]::new(308)
  $flags=0
  if($Enabled){$flags=8}
+ # A signed InGame pair uses the two Session digest slots. Never sign both.
+ if((Test-Path -LiteralPath "$Path\C5ML$($Id)InGame.lua") -or (Test-Path -LiteralPath "$Path\C5ML$($Id)InGame.xml")){
+    if((Test-Path -LiteralPath "$Path\$($names[1])") -or (Test-Path -LiteralPath "$Path\$($names[2])")){throw 'Session and InGame require separate modules'}
+    $names[1]="C5ML$($Id)InGame.lua"
+    $names[2]="C5ML$($Id)InGame.xml"
+    $flags=$flags -bor 32
+ }
  $sha=[Security.Cryptography.SHA256]::Create()
  try{
    for($i=0;$i -lt 5;$i++){
@@ -61,7 +68,11 @@ function Write-ModuleRecord([string]$Path,[string]$Id,[string]$Name,[int]$Versio
     if(!($flags -band 1)){throw 'Managed modules require a native DLL'}
     $flags=$flags -bor 16
  }
- if(!($flags -band 7) -or ($Method -and !($flags -band 1))){throw 'Missing module files'}
+ if($flags -band 32){
+    if(($flags -band 1) -and !$Managed){throw 'InGame DLL must be managed'}
+    $flags=$flags -band (-bnot 2)
+ }
+ if(!($flags -band 39) -or ($Method -and !($flags -band 1))){throw 'Missing module files'}
  [Text.Encoding]::ASCII.GetBytes('CML1').CopyTo($body,0)
  [BitConverter]::GetBytes($Version).CopyTo($body,4)
  [BitConverter]::GetBytes($Api).CopyTo($body,8)

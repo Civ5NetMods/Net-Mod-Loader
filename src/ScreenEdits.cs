@@ -2,6 +2,12 @@
 using System.Text.RegularExpressions;
 
 static partial class Engine {
+internal static bool CanAttachInGame(string s){
+    if(s.Contains("C5ML InGame") || s.Contains("ContextPtr:SetShutdown"))return false;
+    var turn=Regex.Matches(s,@"(?m)^[ \t]*Events\.ActivePlayerTurnStart\.Add\(\s*OnActivePlayerTurnStart\s*\)");
+    var addins=Regex.Matches(s,@"(?m)^[ \t]*table\.insert\(\s*g_uiAddins,\s*ContextPtr:LoadNewContext\(path\)\s*\);");
+    return turn.Count==1 && addins.Count==1 && turn[0].Index<addins[0].Index;
+}
 // The queue belongs to the same Lua context as the rows. A hidden screen
 // can be reused after the engine has destroyed every row in the stack.
 static string ResetLobbyChat(string s){

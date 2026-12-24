@@ -13,7 +13,7 @@ static partial class Engine {
     public const string Release=Channel.Version, DLC=@"Assets\DLC\NetModLoader", Helper=@"MODS\Net Mod Loader (v 1)";
     public const string Lib="C5MLCatalog.dll", Info="NetModLoader.modinfo", Pkg="NetModLoader.Civ5Pkg", Receipt="NetModLoader.install";
     public static readonly string[] Screens={"MainMenu.lua","MainMenu.xml","LoadMenu.lua","JoiningRoom.lua",
-        "MPGameSetupScreen.lua","MultiplayerSelect.lua","StagingRoom.lua","StagingRoom.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua"};
+        "MPGameSetupScreen.lua","MultiplayerSelect.lua","StagingRoom.lua","StagingRoom.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua","InGame.lua"};
     static readonly string[] Processes={"CivilizationV","CivilizationV_DX11","CivilizationV_Tablet"};
     static readonly UTF8Encoding Utf=new UTF8Encoding(false,true);
     static readonly StringComparer CI=StringComparer.OrdinalIgnoreCase;
@@ -59,6 +59,7 @@ static partial class Engine {
         return Path.Combine(game,DLC,Lib);
     }
     public static string Source(string game,string name){
+        if(name=="InGame.lua")return Path.Combine(game,@"Assets\DLC\Expansion2\UI\InGame",name);
         if(name=="InstalledPanel.lua")return Path.Combine(game,@"Assets\UI\FrontEnd\Modding",name);
         if(name=="GameMenu.lua")return Path.Combine(game,@"Assets\UI\InGame\Menus",name);
         if(name=="ExitConfirm.lua")return Path.Combine(game,@"Assets\UI\FrontEnd",name);
@@ -77,7 +78,13 @@ static partial class Engine {
         data[DLC+@"\Action.lua"]=data[Helper+@"\Action.lua"]=action;
         data[Helper+"\\"+Info]=HelperManifest(action);
         foreach(string name in Screens){
+            if(name=="InGame.lua" && !File.Exists(Source(game,name)))continue;
             string s=File.ReadAllText(Source(game,name),Utf);
+            if(name=="InGame.lua"){
+                if(!CanAttachInGame(s))continue;
+                data[DLC+@"\UI\"+name]=Utf.GetBytes(s+"\n"+Text(name).Replace("@REG@",reg));
+                continue;
+            }
             Compatible(!s.Contains("C5ML end of bridge") && !s.Contains("C5MLLobbyActions"));
             if(name=="MainMenu.xml")s=Menu(s);
             else if(name=="InstalledPanel.lua"){

@@ -156,6 +156,9 @@ class Tests {
         Console.WriteLine("PASS VDF modern + legacy, custom install directory");
         string room=Engine.Source(other,"StagingRoom.lua");
         CheckChatEdit(other,room);
+        string world=File.ReadAllText(Engine.Source(other,"InGame.lua"));
+        Assert(Engine.CanAttachInGame("-- relocated\n"+world),"InGame screen");
+        Assert(!Engine.CanAttachInGame(world+"\n"+world) && !Engine.CanAttachInGame(world.Replace("OnActivePlayerTurnStart","changed")),"Ambiguous or missing InGame anchor");
         File.AppendAllText(room,"-- HostGuard");Reject(()=>Engine.Inspect(other,docs),"Legacy Host Guard");
         File.Copy(Engine.Source(original,"StagingRoom.lua"),room,true);
         string menu=Engine.Source(other,"MainMenu.xml");Put(menu,"<empty/>");

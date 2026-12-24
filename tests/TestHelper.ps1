@@ -12,6 +12,7 @@ $migration=[IO.File]::ReadAllText("$PSScriptRoot\HostMigration.lua").Replace('@D
 [PathVM]::Check($migration)
 $chat=[IO.File]::ReadAllText("$PSScriptRoot\LobbyChat.lua").Replace('@DIR@',$dir)
 [PathVM]::Check($chat)
+[PathVM]::Check([IO.File]::ReadAllText("$PSScriptRoot\InGame.lua").Replace('@DIR@',$dir))
 $folder=Split-Path $dir
 [void][xml][IO.File]::ReadAllText("$dir\MainMenu.xml")
 Copy-Item -LiteralPath "$folder\native\C5MLCatalog.dll","$folder\C5MLUpdate.exe" -Destination $dir -Force

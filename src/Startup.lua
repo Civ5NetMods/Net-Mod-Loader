@@ -53,6 +53,7 @@ local function prepareController(slot,e,spec)
     if e.locked or not spec.target or type(slot.update)~="function" then return end
     local ok,info=pcall(slot.update,15,spec.target)
     if not ok or type(info)~="table" or info.version~=spec.version then return end
+    e.InGame=info.InGame==32
     if info.scripts==1 then e.scripts=true;return end
     if type(info.reopen)~="function" then return end
     e.base,e.Session,e.Lobby=info.base,info.Session~=0,info.Lobby~=0

@@ -55,14 +55,16 @@ public sealed class ModulePackage {
     }
     string[] Names(){
         return new[]{"Civ5"+id+".dll","C5ML"+id+"Session.lua","C5ML"+id+"Session.xml",
-            "C5ML"+id+"Lobby.lua","C5ML"+id+"Lobby.xml"};
+            "C5ML"+id+"Lobby.lua","C5ML"+id+"Lobby.xml",
+            "C5ML"+id+"InGame.lua","C5ML"+id+"InGame.xml"};
     }
     int VerifyRecord(byte[] record,int version){
         Require(record.Length==372 && BitConverter.ToInt32(record,0)==0x314c4d43 &&
             BitConverter.ToInt32(record,4)==version && Field(record,20,32)==id);
         VerifySignature(record.Take(308).ToArray(),record.Skip(308).ToArray(),key);
         int flags=BitConverter.ToInt32(record,12);
-        Require(flags>=1 && flags<=31 && (flags&7)!=0 && ((flags&16)==0 || (flags&1)!=0));
+        Require(flags>=1 && flags<=63 && (flags&39)!=0 && ((flags&16)==0 || (flags&1)!=0));
+        Require((flags&32)==0 || ((flags&2)==0 && ((flags&1)==0 || (flags&16)!=0)));
         return flags;
     }
     static Guid Identity(byte[] data,int version){
@@ -90,9 +92,9 @@ public sealed class ModulePackage {
         for(int i=0;i<names.Length;i++){
             byte[] data;
             bool exists=content.TryGetValue(names[i],out data);
-            Require(exists==((flags & (i==0?1:i<=2?2:4))!=0));
+            Require(exists==((flags & (i==0?1:i<=2?2:i<=4?4:32))!=0));
             if(exists)using(var sha=SHA256.Create())
-                Require(sha.ComputeHash(data).SequenceEqual(record.Skip(148+32*i).Take(32)));
+                Require(sha.ComputeHash(data).SequenceEqual(record.Skip(148+32*(i>=5?i-4:i)).Take(32)));
         }
         string info=id+".modinfo";
         if(content.ContainsKey(info))Identity(content[info],version);
