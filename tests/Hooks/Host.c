@@ -91,6 +91,7 @@ static int closeModule(Module *m){
     CHECK(c5mlDetach(&m->bindings));
     return FreeLibrary(m->dll);
 }
+#include "Shared.h"
 void start(void){
     const C5MLHooks *second=bind(&b,&three,"B.dll");
     CHECK(c5mlAttach(&b.bindings,&b.life,second));
@@ -160,5 +161,6 @@ void start(void){
     CHECK(observed==38 && c5mlDrain(&a.life,a.life.generation) && c5mlDetach(&a.bindings));
     savedWords(&step,buf,5,7);
     CHECK(observed==57 && table[4]==originalWords);
+    sharedCases();
     ExitProcess(0);
 }

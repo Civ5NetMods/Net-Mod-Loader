@@ -6,6 +6,8 @@ local function localized(russian,english)
     if ru then return russian else return english end
 end
 local uiText={
+    hookConflict=localized("Конфликт модов","Mod conflict"),
+    hookOwner=localized("Этот вызов игры уже обрабатывает мод","This game call is already handled by"),
     incompatible=localized("Мод несовместим с игрой","Incompatible with this game"),
     incompatibleTip=localized("Мод не поддерживает текущую версию игры. Проверьте, есть ли обновление мода.","This mod does not support your version of the game. Check for a mod update."),
     partial=localized("Работает частично","Partially supported"),

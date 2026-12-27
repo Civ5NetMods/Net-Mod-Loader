@@ -3,6 +3,7 @@ local function bind()
     -- @include Strings.lua
     local labels = {
         incompatible=uiText.incompatible,
+        hookConflict=uiText.hookConflict,
         catalog=uiText.catalog,
         integrity=uiText.integrity,
         api=uiText.updateLoader,
@@ -38,6 +39,7 @@ local function bind()
     local reports={}
     local function compatibilityWarning(e)
         if not e.enabled then return end
+        if e.state=="hookConflict" then return uiText.hookConflict,uiText.hookOwner.." "..tostring(e.hookOwner) end
         if e.state=="incompatible" then return uiText.incompatible,uiText.incompatibleTip end
         if e.state~="ready" or type(e.module)~="table" then return end
         local check=e.module.C5MLCompatibility

@@ -7,6 +7,7 @@ typedef struct {
     const CivByte *bytes;
     unsigned origin;
     CivRange code,ro,data;
+    unsigned (*original)(unsigned entry,unsigned observed);
 } CivImage;
 static inline unsigned ciWord(const CivByte *p){
     unsigned v;__builtin_memcpy(&v,p,4);return v;
@@ -15,7 +16,10 @@ static inline int ciIn(CivRange r,unsigned p,unsigned n){
     return p>=r.start && p<=r.end && n<=r.end-p;
 }
 static inline unsigned ciAbs(const CivImage *im,unsigned operand){
-    return ciWord(im->bytes+operand)-im->origin;
+    unsigned v=ciWord(im->bytes+operand);
+    if(im->original && ciIn(im->ro,operand,4) && !ciIn(im->code,v-im->origin,1))
+        v=im->original(im->origin+operand,v);
+    return v-im->origin;
 }
 static inline unsigned ciCall(const CivImage *im,unsigned op){
     return op+5+ciWord(im->bytes+op+1);
@@ -29,7 +33,7 @@ static inline int ciSections(CivImage *im,const CivByte *bytes,unsigned origin,u
     if(ciWord(p)!=0x4550 || (ciWord(p+4)&65535)!=0x14c || (ciWord(p+24)&65535)!=267 ||
        count<3 || count>32 || opts<96 || opts>512 || pe+24+opts+40*count>4096 ||
        size>limit || size>0x10000000 || size+origin<origin)return 0;
-    im->bytes=bytes;im->origin=origin;
+    im->bytes=bytes;im->origin=origin;im->original=0;
     CivRange *parts[]={&im->code,&im->ro,&im->data};
     unsigned flags[]={0x60000000u,0x40000000u,0xc0000000u},end=4096;
     for(unsigned i=0;i<3;i++){

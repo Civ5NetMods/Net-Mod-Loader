@@ -220,6 +220,11 @@ local function run(ru,offline,mode,language)
             assert(two.color=="Gold_Medal" and not Controls.C5MLCompat2.hidden and #two.tip>0)
             assert(Controls.C5MLCompat3.hidden and Controls.C5MLCompat4.hidden and Controls.C5MLCompat5.hidden)
             assert(Controls.C5MLState3.color=="Green_Chat" and Controls.C5MLState5.color=="Red_Black")
+            slot.items.Sample4.state,slot.items.Sample4.hookOwner="hookConflict","OtherModule"
+            press("Next");press("Prev")
+            assert(Controls.C5MLState4.text==(ru and "Конфликт модов" or "Mod conflict"))
+            assert(Controls.C5MLState4.tip:find("OtherModule",1,true))
+            slot.items.Sample4.state,slot.items.Sample4.hookOwner="ready",nil
             tick();tick()
             assert(queries==1 and not Controls.C5MLModUpdate1.hidden and not Controls.C5MLCompat1.hidden)
             press("Next")

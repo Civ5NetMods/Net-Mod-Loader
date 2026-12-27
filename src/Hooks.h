@@ -32,3 +32,33 @@ typedef struct {
     int (*matchesExe)(const unsigned char digest[32]);
 } C5MLHookService;
 typedef const C5MLHooks *(*C5MLBindHooksFn)(const C5MLHookService *);
+
+// Optional C5MLBindHooksV2 export. Keep the v1 structures above byte-for-byte
+// compatible. Export both for a mutually exclusive fallback on older loaders.
+enum { C5ML_SHARED_ABI=2, C5ML_SHARED_LIMIT=16 };
+enum { C5ML_OBSERVE_BEFORE=1, C5ML_FILTER, C5ML_REPLACE, C5ML_OBSERVE_AFTER };
+enum { C5ML_FORWARDED=1, C5ML_CONSUMED };
+// Only OBSERVE_AFTER receives this extended copy. Do not follow pointers
+// after the call. CONSUMED includes a replacement that ran the original itself.
+typedef struct { C5MLCall call; unsigned outcome; } C5MLAfter;
+typedef struct {
+    unsigned phase;
+    int priority;     // Larger first, then ascending signed module ID.
+    unsigned writes;  // Exclusive args[] bit mask, zero for observers.
+    unsigned group;   // 0 required. 1..15 independently optional, atomic groups.
+} C5MLRule;
+typedef struct {
+    unsigned size,abi,count;
+    const C5MLHook *items;
+    void (*ownerGone)(void);
+    const C5MLRule *rules; // one per item
+    void (*bound)(unsigned groups); // before Lua init, required for optional groups
+} C5MLHooksV2;
+typedef struct {
+    unsigned size,abi;
+    void *image;
+    // Binding thread only. Translate an installed loader bridge back to
+    // its original ONLY for the matching slot. Unknown values stay unchanged.
+    unsigned (*original)(unsigned entry,unsigned observed);
+} C5MLHookServiceV2;
+typedef const C5MLHooksV2 *(*C5MLBindHooksV2Fn)(const C5MLHookServiceV2 *);

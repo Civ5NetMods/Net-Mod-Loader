@@ -42,4 +42,5 @@ if($LASTEXITCODE){throw 'Link host'}
 & .\Test.exe
 if($LASTEXITCODE){throw "Host.c check failed at line $LASTEXITCODE"}
 'PASS two DLLs, 100 cycles, 1M updates, thread drain, cached pointers, page protection and conflict rollback'
+'PASS v2 shared DLLs in both orders, priority, filter, replacement, post-call outcome, optional rollback and v1 exclusivity'
 }finally{Pop-Location}

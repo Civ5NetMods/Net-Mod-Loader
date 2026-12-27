@@ -106,12 +106,28 @@ static int openInstance(VM *L){
     if(GetModuleHandleW(s->path)!=s->image){releaseImage(s);return failOpen(L,"integrity");}
     Function init=(Function)GetProcAddress(s->image,s->symbol);
     if(!init){releaseImage(s);return failOpen(L,"api");}
+    C5MLBindHooksV2Fn shared=(C5MLBindHooksV2Fn)GetProcAddress(s->image,"C5MLBindHooksV2");
     C5MLBindHooksFn bind=(C5MLBindHooksFn)GetProcAddress(s->image,"C5MLBindHooks");
-    if(bind){
-        const C5MLHookService service={sizeof service,C5ML_HOOK_ABI,GetModuleHandleW(0),c5mlMatchesExe};
-        const C5MLHooks *hooks=bind(&service);
-        if(!hooks || !c5mlAttach(&s->hooks,&s->runtime.lifetime,hooks)){
-            int unsupported=!hooks && compatibility(s)==C5ML_COMPAT_NONE;
+    if(shared || bind){
+        int described,attached;
+        const char *id=s->symbol+sizeof("luaopen_Civ5")-1;
+        if(shared){
+            const C5MLHookServiceV2 service={sizeof service,C5ML_SHARED_ABI,GetModuleHandleW(0),c5mlOriginal};
+            const C5MLHooksV2 *hooks=shared(&service);
+            described=hooks!=0;
+            attached=c5mlAttachV2(&s->hooks,&s->runtime.lifetime,hooks,id);
+        }else{
+            const C5MLHookService service={sizeof service,C5ML_HOOK_ABI,GetModuleHandleW(0),c5mlMatchesExe};
+            const C5MLHooks *hooks=bind(&service);
+            described=hooks!=0;
+            attached=c5mlAttachLegacy(&s->hooks,&s->runtime.lifetime,hooks,id);
+        }
+        if(!attached){
+            int unsupported=!described && compatibility(s)==C5ML_COMPAT_NONE;
+            if(s->hooks.conflict){
+                releaseImage(s);
+                failOpen(L,"hookConflict");lua_pushstring(L,s->hooks.conflict);return 3;
+            }
             releaseImage(s);return failOpen(L,unsupported?"incompatible":"api");
         }
     }

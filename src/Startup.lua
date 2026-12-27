@@ -30,10 +30,15 @@ end
 -- A loader-owned controller rechecks the verified image on every open.
 -- Only native modules with an explicit close handle can use this path.
 local function openManaged(e)
-    local ok,api,stop=pcall(e.reopen)
+    local ok,api,stop,other=pcall(e.reopen)
+    e.hookOwner=nil
     if not ok or type(api)~="table" or type(stop)~="function" then
-        local errors={network=true,integrity=true,api=true,busy=true,incompatible=true}
+        local errors={network=true,integrity=true,api=true,busy=true,incompatible=true,hookConflict=true}
         e.state=ok and errors[stop] and stop or "dll"
+        if e.state=="hookConflict" then
+            e.hookOwner=other
+            log("hook conflict "..tostring(e.id).." / "..tostring(other))
+        end
         return false
     end
     local ready,actual=true,e.expected
@@ -149,7 +154,7 @@ local function start()
         slot.prepared=true
         local spec={id=id,name=name,version=version,default=default,target=target}
         local ok,on=pcall(preference,dbOK and db or nil,spec)
-        local entry={enabled=ok and on or false,locked=problem~=nil or not ok,
+        local entry={id=id,enabled=ok and on or false,locked=problem~=nil or not ok,
                      state=problem or (not ok and "storage" or (on and "pending" or "off"))}
         prepareController(slot,entry,spec)
         catalog[#catalog+1]=spec
