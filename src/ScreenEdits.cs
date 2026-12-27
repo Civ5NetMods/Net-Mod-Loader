@@ -2,6 +2,14 @@
 using System.Text.RegularExpressions;
 
 static partial class Engine {
+internal static bool CanAttachPlayerRows(string s){
+    if(s.Contains("C5ML player rows") || s.Contains("ContextPtr:SetShutdown"))return false;
+    var entries=Regex.Matches(s,@"(?m)^[ \t]*local\s+g_PlayerEntries\s*=\s*\{\s*\}\s*;");
+    var bind=Regex.Matches(s,@"(?m)^[ \t]*g_PlayerEntries\[\s*pPlayer:GetID\(\)\s*\]\s*=\s*controlTable\s*;");
+    var build=Regex.Matches(s,@"(?m)^[ \t]*BuildControls\(\)\s*;");
+    return entries.Count==1 && bind.Count==2 && build.Count==1 &&
+        entries[0].Index<bind[0].Index && bind[1].Index<build[0].Index;
+}
 internal static bool CanAttachInGame(string s){
     if(s.Contains("C5ML InGame") || s.Contains("ContextPtr:SetShutdown"))return false;
     var turn=Regex.Matches(s,@"(?m)^[ \t]*Events\.ActivePlayerTurnStart\.Add\(\s*OnActivePlayerTurnStart\s*\)");

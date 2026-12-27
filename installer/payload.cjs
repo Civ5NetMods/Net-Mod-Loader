@@ -10,6 +10,7 @@ const panel=get('Panel.lua').replaceAll('@ROWS@',String(rows))
     .replace('-- @include Strings.lua',()=>get('Strings.lua'));
 const startup=get('Startup.lua'),bridge=get('Bridge.lua'),action=get('Action.lua');
 const items={
+ 'MPList.lua':fill(get('PlayerRows.lua'))+'\n',
  'InGame.lua':'-- C5ML InGame\ndo\n'+fill(bridge).replaceAll('@KIND@','InGame')+'\n'+fill(get('InGame.lua'))+'\nend\n',
  action:fill(action).replace('@LIB@','[==[@CATALOG@]==]'),
  exit:fill(get('Exit.lua'))+'\n',

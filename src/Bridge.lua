@@ -6,8 +6,12 @@ local function cmlLoad(entry,kind,moduleId)
     local channel="@KEY@_attach"
     if PopupPriority[channel]~=nil then return end
     -- Keep context names unique across game assets and modules.
-    local stem="C5ML"..moduleId..kind
+    local stem="C5ML"..moduleId..(kind=="InGame" and entry.Session and "Session" or kind)
     local request={kind=kind,entry=entry,stage="load",launchScope=kind=="Lobby"}
+    if kind=="InGame" then
+        local slot=PopupPriority["@KEY@"]
+        request.playerRows=function() return slot.playerRows end
+    end
     PopupPriority[channel]=request
     local ok,child=pcall(function()
         return ContextPtr:LoadNewContext(entry.base..stem)
@@ -36,7 +40,11 @@ local function cmlDispatch(event,...)
     local handled=false
     for _,spec in ipairs(slot.order) do
         local entry=slot.items[spec.id]
-        if entry and entry.enabled and entry[kind] and entry.base and (entry.state=="ready" or kind=="Lobby") then
+        -- A managed Session pair can opt into a second, independent UI context.
+        -- Always load the signed Session files, never an unsigned sibling.
+        local shared=kind=="InGame" and entry and entry.Session and type(entry.module)=="table"
+            and entry.module.C5MLSessionInGame==1
+        if entry and entry.enabled and (entry[kind] or shared) and entry.base and (entry.state=="ready" or kind=="Lobby") then
             local item=cmlChildren[entry]
             if item==nil and (kind=="Session" or (kind=="InGame" and event=="loaded") or
                 (kind=="Lobby" and event=="refresh" and Matchmaking.IsHost() and PreGame.IsInternetGame())) then

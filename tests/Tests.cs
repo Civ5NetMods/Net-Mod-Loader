@@ -158,6 +158,11 @@ class Tests {
         CheckChatEdit(other,room);
         string world=File.ReadAllText(Engine.Source(other,"InGame.lua"));
         Assert(Engine.CanAttachInGame("-- relocated\n"+world),"InGame screen");
+        string players=File.ReadAllText(Engine.Source(other,"MPList.lua"));
+        Assert(Engine.CanAttachPlayerRows("-- relocated\n"+players) &&
+            !Engine.CanAttachPlayerRows(players+"\n"+players) &&
+            !Engine.CanAttachPlayerRows(players.Replace("g_PlayerEntries","changed")) &&
+            !Engine.CanAttachPlayerRows(players+"\nContextPtr:SetShutdown(other)"),"MPList row binding");
         Assert(!Engine.CanAttachInGame(world+"\n"+world) && !Engine.CanAttachInGame(world.Replace("OnActivePlayerTurnStart","changed")),"Ambiguous or missing InGame anchor");
         File.AppendAllText(room,"-- HostGuard");Reject(()=>Engine.Inspect(other,docs),"Legacy Host Guard");
         File.Copy(Engine.Source(original,"StagingRoom.lua"),room,true);
