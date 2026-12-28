@@ -1,22 +1,39 @@
 'use strict';
 // Match the front-end ModsBrowser frame and its bottom navigation strip.
-module.exports = function panel(rows) {
+module.exports = function panel() {
   function text(id,x,y,limit,sz=18,anchor='L,T') {
     return `<Label ID="C5ML${id}" Anchor="${anchor}" Offset="${x},${y}" TruncateWidth="${limit}" Font="TwCenMT${sz}" ColorSet="Beige_Black_Alpha" FontStyle="Shadow" String=""/>`;
   }
   function button(id,x,y,width,label,anchor='L,T',caption='') {
     return `<GridButton Style="SmallButton" Anchor="${anchor}" Offset="${x},${y}" Size="${width},32" StateOffsetIncrement="0,0" ID="C5ML${id}"><Label Anchor="C,C" Offset="0,0" ID="C5ML${label}" Font="TwCenMT18" ColorSet="Beige_Black_Alpha" FontStyle="Shadow" String="${caption}"/></GridButton>`;
   }
-  function toggle(i) {
-    const face=(state,y)=>`<Image ID="C5ML${state}${i}" Anchor="C,C" Size="56,32" Texture="C5MLToggle.dds" TextureOffset="4,${y}" ConsumeMouse="0"/>`;
-    return `<Container Anchor="L,T" Offset="734,8" Size="66,54">
-      <Button Anchor="C,T" Offset="0,0" Size="56,32" ID="C5MLToggle${i}">${face('On',0)}${face('Off',32)}</Button>
-      ${text('ToggleLabel'+i,0,33,66,16,'C,T')}
+  function toggle() {
+    const face=(state,y)=>`<Image ID="C5ML${state}" Anchor="C,C" Size="56,32" Texture="C5MLToggle.dds" TextureOffset="4,${y}" ConsumeMouse="0"/>`;
+    return `<Container Anchor="L,T" Offset="716,8" Size="66,54">
+      <Button Anchor="C,T" Offset="0,0" Size="56,32" ID="C5MLToggle">${face('On',0)}${face('Off',32)}</Button>
+      ${text('ToggleLabel',0,33,66,16,'C,T')}
     </Container>`;
   }
-  const height=68, stateX=290;
+  const stateX=318;
+  const emblem=(id)=>`<Image ID="C5ML${id}" Anchor="L,C" Offset="6,0" Size="64,64" Texture="C5MLPanel.dds" TextureOffset="0,0" ConsumeMouse="0"/>`;
+  const activate=`<GridButton Style="SmallButton" Anchor="R,B" Offset="14,0" Size="228,32" StateOffsetIncrement="0,0" ID="C5MLActivate">
+    <Image Anchor="C,C" Size="228,32" Texture="C5MLPanel.dds" TextureOffset="0,192" ConsumeMouse="0"/>
+    <Label Anchor="C,C" ID="C5MLActivateLabel" Font="TwCenMT18" Color="46,28,5,255" String="" ConsumeMouse="0"/>
+  </GridButton>`;
   const divider='<Image Anchor="C,B" Offset="0,0" Texture="HorizontalTrim.dds" Size="926,2"/>';
   const lines=[
+    '<Instance Name="C5MLModuleRow">',
+    '<Box ID="C5MLRow" Size="904,68" Color="Black.0">',
+    emblem('Icon'),text('Name',80,8,226,20),text('Version',80,34,226,16),
+    '<Box ID="C5MLCompat" Anchor="L,T" Offset="312,5" Size="268,26" Color="189,133,26,62" Hidden="1" ConsumeMouse="0"/>',
+    text('State',stateX,8,258),text('ModStatus',stateX,32,258,16),
+    button('ModNotes',662,18,96,'ModNotesLabel'),
+    button('ModUpdate',586,18,124,'ModUpdateLabel'),
+    toggle(),
+    button('Remove',788,18,100,'RemoveLabel'),
+    button('Restore',730,18,158,'RestoreLabel'),
+    '<Image Anchor="C,B" Texture="HorizontalTrim.dds" Size="904,2" ConsumeMouse="0"/>',
+    '</Box>','</Instance>',
     '<Container ID="C5MLOverlay" Anchor="C,C" Size="Full,Full" Hidden="1">',
     '<Box Style="BGBlock"/>',
     '<Grid ID="C5MLPanel" Size="960,650" Anchor="C,C" Offset="0,39" Padding="0,0" Style="Grid9DetailFive140" ConsumeMouse="1">',
@@ -25,39 +42,33 @@ module.exports = function panel(rows) {
     '<Box Style="MenuTopTreatment"/><Box Style="MenuBottomTreatment"/>',
     '<Image Anchor="C,T" Offset="0,44" Texture="HorizontalTrim.dds" Size="926,2"/>',
     '<Box Anchor="C,T" Size="926,34" Offset="0,46" Color="0,0,0,128">',
-    text('Heading',26,6,250),text('Current',stateX,6,290),text('After',356,6,158,18,'C,T'),
+    text('Heading',80,6,226),text('Current',stateX,6,258),text('After',586,6,302),
     '</Box>',
     '<Image Anchor="C,T" Offset="0,80" Texture="HorizontalTrim.dds" Size="926,2"/>'
   ];
-  // Keep the loader independent of paginated modules and their enable switches.
-  const row=(id,index)=>`<Box ID="C5ML${id}" Anchor="C,T" Offset="0,${84+index*height}" Size="926,${height}" Color="Black.0">`;
+  // Keep the loader and actions fixed while the module list scrolls.
   lines.push(
-    row('LoaderRow',0),text('LoaderName',26,21,250,20),text('UpdateStatus',stateX,22,212),
-    button('Update',604,18,196,'UpdateLabel'),
-    button('RemoveLoader',806,18,100,'RemoveLoaderLabel'),
-    button('RestoreLoader',748,18,158,'RestoreLoaderLabel'),
-    divider,'</Box>');
-  for (let i=1;i<=rows;i++) lines.push(
-    row('Row'+i,i),
-    text('Name'+i,26,21,250,20),
-    `<Box ID="C5MLCompat${i}" Anchor="L,T" Offset="282,5" Size="280,26" Color="189,133,26,62" Hidden="1" ConsumeMouse="0"/>`,
-    text('State'+i,stateX,8,264),text('ModStatus'+i,stateX,32,212,16),
-    button('ModNotes'+i,680,18,96,'ModNotesLabel'+i),
-    button('ModUpdate'+i,604,18,124,'ModUpdateLabel'+i),
-    toggle(i),
-    button('Remove'+i,806,18,100,'RemoveLabel'+i),
-    button('Restore'+i,748,18,158,'RestoreLabel'+i),
-    divider,'</Box>');
-  lines.push(text('Footer',34,504,664,16),
-    button('Prev',170,498,46,'PrevLabel','R,T','&lt;'),
-    text('Page',326,504,86,18,'C,T'),button('Next',38,498,46,'NextLabel','R,T','&gt;'),
+    '<Box ID="C5MLLoaderRow" Anchor="C,T" Offset="0,84" Size="926,68" Color="Black.0">',
+    emblem('LoaderIcon'),text('LoaderName',80,8,226,20),text('LoaderVersion',80,34,226,16),
+    text('UpdateStatus',stateX,22,258),
+    button('Update',586,18,196,'UpdateLabel'),
+    button('RemoveLoader',788,18,100,'RemoveLoaderLabel'),
+    button('RestoreLoader',730,18,158,'RestoreLoaderLabel'),
+    divider,'</Box>',
+    '<ScrollPanel ID="C5MLScroll" Anchor="L,T" Offset="17,152" Size="904,340" Vertical="1" AutoScrollBar="1">',
+    '<ScrollBar Style="VertSlider" Length="304" Offset="0,18" Anchor="R,T" AnchorSide="O,I"/>',
+    '<UpButton Style="ScrollBarUp" Offset="0,0" Anchor="R,T" AnchorSide="O,I"/>',
+    '<DownButton Style="ScrollBarDown" Offset="0,0" Anchor="R,B" AnchorSide="O,I"/>',
+    '<Stack ID="C5MLList" Anchor="L,T" StackGrowth="Bottom" Padding="0"/>',
+    '</ScrollPanel>',
+    text('Footer',34,504,620,16),
     '<Image Anchor="C,B" Offset="0,110" Texture="HorizontalTrim.dds" Size="926,5"/>',
     '<Box Anchor="C,B" AnchorSide="I.I" Offset="0,54" Size="910,56" Color="255,255,255,0">',
     button('Close',14,0,124,'CloseLabel','L,B','TXT_KEY_MODDING_BACK'),
     button('Refresh',146,0,184,'RefreshLabel','L,B'),
     button('Undo',338,0,172,'UndoLabel','L,B'),
     button('Apply',14,0,378,'ApplyLabel','R,B'),
-    button('Activate',14,0,228,'ActivateLabel','R,B'),
+    activate,
     '</Box>','</Grid>','</Container>');
   lines.splice(-1,0,
     '<Container ID="C5MLNotes" Anchor="C,C" Size="Full,Full" Hidden="1">',

@@ -27,21 +27,43 @@ if not section:find("local configured=true",1,true) then
 end
 local row=assert(xml:match('<Box ID="C5MLLoaderRow".-</Box>'))
 assert(row:find("C5MLLoaderName") and row:find("C5MLUpdateStatus") and not row:find("C5MLChanges") and row:find("C5MLUpdateLabel") and row:find("C5MLRemoveLoader"))
-assert(not row:find("C5MLToggle") and xml:find("C5MLLoaderRow")<xml:find("C5MLRow1"))
-assert(xml:find('ID="C5MLRefresh"') and xml:find('ID="C5MLOn1"') and xml:find('ID="C5MLOff1"'))
-assert(xml:find('Offset="680,18" Size="96,32" StateOffsetIncrement="0,0" ID="C5MLModNotes1"',1,true))
+assert(not row:find("C5MLToggle") and row:find("C5MLLoaderIcon"))
+local template=assert(xml:match('<Instance Name="C5MLModuleRow">(.-)</Instance>'))
+assert(template:find('ID="C5MLIcon"') and template:find('ID="C5MLOn"') and template:find('ID="C5MLOff"'))
+assert(xml:find('<ScrollPanel ID="C5MLScroll".-<Stack ID="C5MLList".-</ScrollPanel>'))
+assert(not xml:find('ID="C5MLNext"') and not xml:find('ID="C5MLPage"') and not xml:find('ID="C5MLPrev"'))
+assert(xml:find('ID="C5MLActivate">.-Texture="C5MLPanel.dds".-ID="C5MLActivateLabel"'))
 local function run(ru,offline,mode,language)
     local closed=0
     local function control()
         return {SetHide=function(c,v)c.hidden=v end,SetText=function(c,v)c.text=v end,
             SetOffsetVal=function(c,x,y)c.x=x;c.y=y end,SetOffsetX=function(c,v)c.x=v end,SetToolTipString=function(c,v)c.tip=v end,
             SetColorByName=function(c,v)c.color=v end,
+            GetScrollValue=function(c)return c.scroll or 0 end,
+            SetScrollValue=function(c,v)assert(v>=0 and v<=1);c.scroll=v end,
+            CalculateInternalSize=function(c)c.scroll=0 end, ReprocessAnchoring=function()end,
+            CalculateSize=function(c)
+                c.count=0
+                for _,item in ipairs(c.items or {}) do
+                    if not item.C5MLRow.hidden then c.count=c.count+1 end
+                end
+            end,
+            SetTextureOffsetVal=function(c,x,y)c.u=x;c.v=y end,
             SetDisabled=function(c,v)c.disabled=v end,RegisterCallback=function(c,_,f)c.click=f end}
     end
     Controls=setmetatable({},{__index=function(t,id)
         assert(xml:find('ID="'..id..'"',1,true),id)
         local c=control();t[id]=c;return c
     end})
+    local function build(_,name,items,stack)
+        assert(name=="C5MLModuleRow" and stack==Controls.C5MLList)
+        stack.items=stack.items or {}
+        table.insert(stack.items,items)
+        for id in template:gmatch('ID="(%w+)"') do
+            items[id]=control()
+            Controls[id..#stack.items]=items[id]
+        end
+    end
     Mouse={eLClick=1}
     Locale={GetCurrentLanguage=function()return {Type=language or (ru and "ru_RU" or "en_US")} end}
     local key,helper,registry=section:match('local key, helper, registry = "([^"]+)", "([^"]+)", "([^"]+)"')
@@ -186,7 +208,7 @@ local function run(ru,offline,mode,language)
         end
     end
     UI={ExitGame=function()closed=closed+1 end}
-    ContextPtr={SetUpdate=function(self,f)self.tick=f end,SetInputHandler=function(self,f)self.key=f end}
+    ContextPtr={BuildInstanceForControl=build,SetUpdate=function(self,f)self.tick=f end,SetInputHandler=function(self,f)self.key=f end}
     KeyEvents={KeyDown=1};Keys={VK_ESCAPE=27}
     local code=section:gsub("local configured=%a+","local configured="..tostring(not offline))
     local menuEnv=setmetatable({},{__index=_G})
@@ -201,7 +223,7 @@ local function run(ru,offline,mode,language)
     assert(Controls.C5MLOpen.text==caption)
     assert(Controls.C5MLUpdateStatus.color==nil)
     local name=Controls.C5MLLoaderName.text
-    assert(name:match("^Net Mod Loader  v%d+%.%d+%.%d+$") and not Controls.C5MLTitle.text:find("%d+%.%d+%.%d+"))
+    assert(name=="Net Mod Loader" and Controls.C5MLLoaderVersion.text:match("^v%d+%.%d+%.%d+$") and not Controls.C5MLTitle.text:find("%d+%.%d+%.%d+"))
     assert(Controls.C5MLTitle.text==(ru and "Сетевые модификации от Civ5NetMods" or "Multiplayer Mods by Civ5NetMods"))
     if mode then
         Controls.C5MLOpen.click()
@@ -287,15 +309,15 @@ local function run(ru,offline,mode,language)
             assert(Controls.C5MLCompat3.hidden and Controls.C5MLCompat4.hidden and Controls.C5MLCompat5.hidden)
             assert(Controls.C5MLState3.color=="Green_Chat" and Controls.C5MLState5.color=="Red_Black")
             slot.items.Sample4.state,slot.items.Sample4.hookOwner="hookConflict","OtherModule"
-            press("Next");press("Prev")
+            press("Toggle3");press("Toggle3")
             assert(Controls.C5MLState4.text==(ru and "Конфликт модов" or "Mod conflict"))
             assert(Controls.C5MLState4.tip:find("OtherModule",1,true))
             slot.items.Sample4.state,slot.items.Sample4.hookOwner="ready",nil
             tick();tick()
             assert(queries==1 and not Controls.C5MLModUpdate1.hidden and not Controls.C5MLCompat1.hidden)
-            press("Next")
-            assert(Controls.C5MLCompat1.hidden and one.tip=="" and one.color=="Green_Chat")
-            press("Prev");assert(not Controls.C5MLCompat1.hidden and queries==1)
+            Controls.C5MLScroll:SetScrollValue(1)
+            assert(Controls.C5MLCompat6.hidden and Controls.C5MLState6.tip=="" and Controls.C5MLState6.color=="Green_Chat")
+            assert(not Controls.C5MLCompat1.hidden and queries==1)
             press("Toggle1");assert(Controls.C5MLCompat1.hidden and one.tip=="")
             press("Toggle1");assert(not Controls.C5MLCompat1.hidden)
             report=1;press("Close");press("Open")
@@ -355,22 +377,23 @@ local function run(ru,offline,mode,language)
             local earlier=slot.items.Sample6
             press("Close")
             additions[1]={id="Late",name="Late",target=7,version=1,enabled=8,api=1,problem="integrity"}
-            press("Open");press("Next")
-            assert(Controls.C5MLToggle2.disabled and Controls.C5MLActivate.hidden)
-            assert(Controls.C5MLState2.color=="Red_Black")
-            assert(Controls.C5MLState2.text==(ru and "Файлы модуля изменены" or "Module files changed"))
+            press("Open");Controls.C5MLScroll:SetScrollValue(1)
+            assert(Controls.C5MLToggle7.disabled and Controls.C5MLActivate.hidden)
+            assert(Controls.C5MLState7.color=="Red_Black")
+            assert(Controls.C5MLState7.text==(ru and "Файлы модуля изменены" or "Module files changed"))
             press("Close")
             additions[1].problem=nil
             press("Open");tick();tick()
-            assert(not Controls.C5MLActivate.hidden and Controls.C5MLPage.text=="2 / 2")
-            assert(activations==0 and #slot.order==7 and not Controls.C5MLOn2.hidden)
+            assert(not Controls.C5MLActivate.hidden and Controls.C5MLList.count==7 and Controls.C5MLScroll.scroll==1)
+            assert(activations==0 and #slot.order==7 and not Controls.C5MLOn7.hidden)
             press("Activate")
             assert(activations==1 and closed==0 and slot.items.Sample6==earlier)
             Controls.C5MLOverlay.hidden=true
+            Controls.C5MLList=control();Controls.C5MLScroll=control()
             assert(loadstring(code))()
-            assert(not Controls.C5MLOverlay.hidden and Controls.C5MLPage.text=="2 / 2")
-            assert(Controls.C5MLActivate.hidden and Controls.C5MLState2.text==(ru and "Работает" or "Running"))
-            assert(Controls.C5MLState2.color=="Green_Chat")
+            assert(not Controls.C5MLOverlay.hidden and Controls.C5MLList.count==7 and Controls.C5MLScroll.scroll==1)
+            assert(Controls.C5MLActivate.hidden and Controls.C5MLState7.text==(ru and "Работает" or "Running"))
+            assert(Controls.C5MLState7.color=="Green_Chat")
             assert(#slot.order==7)
             press("Close")
             assert(loadstring(code))()
@@ -427,11 +450,11 @@ local function run(ru,offline,mode,language)
             press("Remove2");press("Install")
             assert(table.concat(calls,",")=="0:1,1:5,1:13,2:5")
             tick()
-            assert(Controls.C5MLName1.text=="Host Guard  v1.0.6" and Controls.C5MLState1.text==missing)
+            assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.6" and Controls.C5MLState1.text==missing)
             assert(not Controls.C5MLModUpdate1.hidden and not Controls.C5MLModUpdate1.disabled)
             assert(Controls.C5MLClose.disabled and pending.target==2)
             tick()
-            assert(Controls.C5MLName2.text=="Net System Fixes  v0.2.0" and Controls.C5MLState2.text==missing)
+            assert(Controls.C5MLName2.text=="Net System Fixes" and Controls.C5MLVersion2.text=="v0.2.0" and Controls.C5MLState2.text==missing)
             press("Close");press("Open")
             for i=1,5 do
                 tick()
@@ -450,24 +473,24 @@ local function run(ru,offline,mode,language)
         end
         if mode=="cached" then
             assert(Controls.C5MLRefresh.disabled)
-            assert(Controls.C5MLName1.text=="Host Guard  v1.0.6" and calls[1]=="0:1")
+            assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.6" and calls[1]=="0:1")
             tick()
             assert(Controls.C5MLRefresh.disabled and calls[2]=="0:2")
             tick()
             assert(not Controls.C5MLRefresh.disabled and slot.queue.offers.OtherMod)
             press("Refresh");tick();tick()
             assert(#calls==3 and slot.queue.offers.NetSystemFixes and not Controls.C5MLRefresh.disabled)
-            assert(Controls.C5MLName1.text=="Host Guard  v1.0.6")
+            assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.6")
             return
         end
         if mode=="install" then
             local missing=ru and "Не установлен" or "Not installed"
             local inactive=ru and "Неактивен" or "Inactive"
-            assert(Controls.C5MLName2.text=="Second Mod  v1.0.0" and #slot.order==0)
+            assert(Controls.C5MLName2.text=="Second Mod" and Controls.C5MLVersion2.text=="v1.0.0" and #slot.order==0)
             assert(Controls.C5MLState2.text==missing)
             assert(Controls.C5MLState2.color=="Beige_Black_Alpha" and Controls.C5MLModStatus2.color=="Beige_Black_Alpha")
             assert(Controls.C5MLToggle2.hidden and Controls.C5MLToggleLabel2.hidden and Controls.C5MLRemove2.hidden)
-            assert(Controls.C5MLModUpdate2.x==782 and not Controls.C5MLModNotes2.hidden)
+            assert(Controls.C5MLModUpdate2.x==764 and not Controls.C5MLModNotes2.hidden)
             assert(Controls.C5MLModNotesLabel2.text==(ru and "О моде" or "About"))
             press("ModNotes2");assert(Controls.C5MLInstall.hidden)
             assert(Controls.C5MLNotesBody.text==(ru and "Управляет лобби" or "Manages the lobby"))
@@ -481,7 +504,7 @@ local function run(ru,offline,mode,language)
             assert(Controls.C5MLNotes.hidden and table.concat(calls,","):find("130:4",1,true))
             assert(Controls.C5MLModStatus2.color=="Gold_Medal")
             assert(Controls.C5MLModStatus2.text:find("44%",1,true) and Controls.C5MLApply.hidden)
-            assert(Controls.C5MLModUpdate2.x==782 and Controls.C5MLModNotes2.hidden)
+            assert(Controls.C5MLModUpdate2.x==764 and Controls.C5MLModNotes2.hidden)
             assert(Controls.C5MLRemoveLoader.disabled and Controls.C5MLOpen.text==caption)
             assert(Controls.C5MLState2.text==missing)
             tick()
@@ -489,7 +512,7 @@ local function run(ru,offline,mode,language)
             for i=1,12 do tick() end
             assert(Controls.C5MLState1.text==inactive and Controls.C5MLState2.text==inactive)
             assert(Controls.C5MLState1.color=="Gold_Medal" and Controls.C5MLState2.color=="Gold_Medal")
-            assert(#slot.order==2 and #additions==2 and Controls.C5MLRow3.hidden)
+            assert(#slot.order==2 and #additions==2 and Controls.C5MLList.count==2)
             assert(table.concat(calls,",")=="0:1,129:14,129:3,130:4,129:10,130:3,130:10,0:16",table.concat(calls,","))
             assert(Controls.C5MLApply.hidden and not Controls.C5MLActivate.hidden and not Controls.C5MLOn2.hidden)
             assert(activations==0 and closed==0)
@@ -503,11 +526,11 @@ local function run(ru,offline,mode,language)
             assert(loadstring(code))()
             assert(not Controls.C5MLOverlay.hidden and Controls.C5MLState2.text==(ru and "Работает" or "Running"))
             press("Close")
-            assert(slot.returnPage==nil)
+            assert(slot.returnScroll==nil)
             return
         end
         if mode=="loader" then
-            if offline then assert(Controls.C5MLRow1.hidden and Controls.C5MLUpdate.hidden)
+            if offline then assert(Controls.C5MLList.count==0 and Controls.C5MLUpdate.hidden)
             else
                 press("Update")
                 assert(Controls.C5MLUpdateStatus.text:find("44%",1,true))
@@ -556,9 +579,9 @@ local function run(ru,offline,mode,language)
         if mode=="toggle" then
             assert(Controls.C5MLState1.color=="Red_Black")
             assert(Controls.C5MLOn1.hidden and not Controls.C5MLOff1.hidden)
-            press("Toggle1");press("Next")
-            assert(Controls.C5MLPage.text=="2 / 2" and not Controls.C5MLApply.hidden)
-            press("Prev")
+            Controls.C5MLScroll:SetScrollValue(0.7)
+            press("Toggle1")
+            assert(Controls.C5MLScroll.scroll==0.7 and not Controls.C5MLApply.hidden)
             assert(Controls.C5MLState1.color=="Gold_Medal")
             assert(prefs.Enabled_HostGuard=="1" and Controls.C5MLToggleLabel1.text==(ru and "Вкл" or "On"))
             press("Undo")
@@ -576,10 +599,10 @@ local function run(ru,offline,mode,language)
             assert(Controls.C5MLModNotes1.hidden)
             assert(Controls.C5MLState1.color=="Red_Black" and Controls.C5MLModStatus1.color=="Gold_Medal")
             assert(Controls.C5MLState2.color=="Green_Chat" and Controls.C5MLModStatus2.color=="Beige_Black_Alpha")
-            press("Next");press("ModUpdate1")
-            assert(Controls.C5MLState1.color=="Green_Chat" and Controls.C5MLModStatus1.color=="Gold_Medal")
-            assert(Controls.C5MLModStatus1.text==(ru and "Готов к обновлению" or "Ready to update"))
-            press("Prev");press("ModUpdate1");press("Update")
+            Controls.C5MLScroll:SetScrollValue(1);press("ModUpdate6")
+            assert(Controls.C5MLState6.color=="Green_Chat" and Controls.C5MLModStatus6.color=="Gold_Medal")
+            assert(Controls.C5MLModStatus6.text==(ru and "Готов к обновлению" or "Ready to update"))
+            Controls.C5MLScroll:SetScrollValue(0);press("ModUpdate1");press("Update")
             assert(Controls.C5MLOpen.text==caption.." (3)" and not Controls.C5MLModUpdate1.disabled)
             press("Apply")
             assert(closed==1 and table.concat(calls,",")=="0:1,6:4,1:4,1:3,0:4,0:8")
@@ -605,17 +628,20 @@ local function run(ru,offline,mode,language)
             return
         end
         if mode=="current" then
-            assert(Controls.C5MLName1.text=="Host Guard  v1.0.0" and Controls.C5MLOpen.text==caption)
+            assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.0" and Controls.C5MLOpen.text==caption)
             return
         end
         assert(mode=="offers" and Controls.C5MLOpen.text==caption.." (1)")
-        press("Next");press("Next")
-        assert(Controls.C5MLPage.text=="3 / 3" and Controls.C5MLToggle1.hidden)
-        assert(Controls.C5MLState1.color=="Beige_Black_Alpha" and Controls.C5MLModStatus1.color=="Beige_Black_Alpha")
-        assert(Controls.C5MLModUpdate1.x==782 and not Controls.C5MLModNotes1.hidden)
+        assert(Controls.C5MLList.count==11 and Controls.C5MLToggle11.hidden)
+        assert(Controls.C5MLIcon1.u==64 and Controls.C5MLIcon1.v==0)
+        assert(Controls.C5MLIcon11.u==192 and Controls.C5MLIcon11.v==128)
+        assert(Controls.C5MLState11.color=="Beige_Black_Alpha" and Controls.C5MLModStatus11.color=="Beige_Black_Alpha")
+        assert(Controls.C5MLModUpdate11.x==764 and not Controls.C5MLModNotes11.hidden)
+        Controls.C5MLScroll:SetScrollValue(1)
         press("Refresh");tick()
-        assert(Controls.C5MLPage.text=="2 / 2" and not Controls.C5MLToggle1.hidden and not Controls.C5MLRemove1.hidden)
-        assert(Controls.C5MLModNotes1.hidden and Controls.C5MLModUpdate1.x==604)
+        assert(Controls.C5MLList.count==6 and Controls.C5MLRow7.hidden and Controls.C5MLRow11.hidden)
+        assert(Controls.C5MLScroll.scroll==1 and not Controls.C5MLToggle6.hidden and not Controls.C5MLRemove6.hidden)
+        assert(Controls.C5MLModNotes6.hidden and Controls.C5MLModUpdate6.x==586)
     end
 end
 run(false,false,"install","de_DE")
@@ -630,4 +656,4 @@ for _,ru in ipairs({true,false}) do
         run(ru,mode=="offline",mode)
     end
 end
-return "PASS RU/EN compatibility badges, Workshop discovery, integrity errors, page restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, in-game exit after menu teardown, stock exit, loader warning, pagination, refresh"
+return "PASS RU/EN compatibility badges, Workshop discovery, integrity errors, scroll restoration, live batch install, updates, queued removal, undo, toggle, progress, mid-download exit, in-game exit after menu teardown, stock exit, loader warning, dynamic rows, icons, refresh"

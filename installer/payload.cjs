@@ -4,9 +4,8 @@ const out=process.argv[2];
 const get=name=>fs.readFileSync(path.join(__dirname,'../src',name),'utf8').replace(/\r\n/g,'\n');
 const helper='12b7b28e-4384-4337-bdca-855387c8b75e';
 const key='__Civ5ModLoader_'+helper.replaceAll('-','_');
-const rows=5;
 const fill=s=>s.replaceAll('@KEY@',key).replaceAll('@ID@',helper).replaceAll('@REGISTRY@','@REG@');
-const panel=get('Panel.lua').replaceAll('@ROWS@',String(rows))
+const panel=get('Panel.lua')
     .replace('-- @include Strings.lua',()=>get('Strings.lua'))
     .replace('-- @include Conflicts.lua',()=>get('Conflicts.lua'));
 const startup=get('Startup.lua'),bridge=get('Bridge.lua'),action=get('Action.lua');
@@ -17,7 +16,8 @@ const items={
  exit:fill(get('Exit.lua'))+'\n',
  'InstalledPanel.lua':fill(get('ModBrowser.lua'))+'\n',
  pkg:get('NetModLoader.Civ5Pkg'),info:get('NetModLoader.modinfo'),
- panel:require('../src/panel.cjs')(rows),
+ panel:require('../src/panel.cjs')(),
+ 'C5MLPanel.dds':fs.readFileSync(path.join(__dirname,'../src/C5MLPanel.dds')),
  'C5MLToggle.dds':require('../src/toggle.cjs')(),
  'MainMenu.lua':fill(startup.replace('@PANEL@',()=>panel))+'\n'
 };

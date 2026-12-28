@@ -57,7 +57,7 @@
         rebuild()
     end
     rebuild()
-    local function at(i) return states[catalog[(page-1)*rows+i]] end
+    local function at(i) return states[catalog[i]] end
     local function hasUpdate(s) return s.state==2 or s.state==3 end
     local function removing(s) return s.job and s.job.op~=4 end
     applying=function() return q.active and q.active.live or false end
@@ -163,6 +163,9 @@
         restore:SetHide(not gone or s.job.installing==true)
         restore:SetDisabled(closing())
     end
+    local function versionLabel(version)
+        return version and version~="" and "v"..version or ""
+    end
     renderUpdates=function()
         local count=0
         for spec,s in pairs(states) do
@@ -184,7 +187,7 @@
         Controls.C5MLActivate:SetHide(not activate)
         Controls.C5MLActivate:SetDisabled(closing() or q.active~=nil or q.refresh or false)
         if activate then
-            Controls.C5MLActivate:SetOffsetVal(changed and 232 or 14,changed and 66 or 0)
+            Controls.C5MLActivate:SetOffsetVal(14,changed and 66 or 0)
         end
         Controls.C5MLApply:SetHide(not changed)
         Controls.C5MLUndo:SetHide(not changed and jobs==0)
@@ -203,23 +206,23 @@
         if q.warning then Controls.C5MLFooter:SetText(labels[q.warning] or labels.error) end
         draw(states[loader],Controls.C5MLUpdateStatus,Controls.C5MLUpdate,Controls.C5MLUpdateLabel,
              Controls.C5MLRemoveLoader,Controls.C5MLRestoreLoader,downloads)
-        for i=1,rows do
+        for i,row in ipairs(rows) do
             local s=at(i)
-            local badge=Controls["C5MLCompat"..i]
+            local badge=row.C5MLCompat
             badge:SetHide(true)
             if s then
                 local spec=s.spec
-                Controls["C5MLName"..i]:SetText(spec.offer and spec.name.."  v"..tostring(s.job and s.job.version or s.version or "") or
-                    installedName(spec))
-                Controls["C5MLModNotes"..i]:SetHide(not spec.offer or s.job~=nil or not hasUpdate(s))
-                -- Rows are reused across pages. Offers have the full width up to the right margin.
-                local update=Controls["C5MLModUpdate"..i]
-                update:SetOffsetX(spec.offer and 782 or 604)
+                local version=spec.offer and (s.job and s.job.version or s.version) or spec.releaseVersion
+                row.C5MLVersion:SetText(versionLabel(version))
+                row.C5MLModNotes:SetHide(not spec.offer or s.job~=nil or not hasUpdate(s))
+                -- Rows are reused after catalog changes. Offers have the full width up to the right margin.
+                local update=row.C5MLModUpdate
+                update:SetOffsetX(spec.offer and 764 or 586)
                 local hide=spec.offer==true or removing(s) or false
-                if s.job and s.job.live then Controls["C5MLToggle"..i]:SetDisabled(true) end
-                Controls["C5MLToggle"..i]:SetHide(hide)
-                Controls["C5MLToggleLabel"..i]:SetHide(hide)
-                local state=Controls["C5MLState"..i]
+                if s.job and s.job.live then row.C5MLToggle:SetDisabled(true) end
+                row.C5MLToggle:SetHide(hide)
+                row.C5MLToggleLabel:SetHide(hide)
+                local state=row.C5MLState
                 state:SetHide(removing(s) or false)
                 state:SetToolTipString("")
                 if spec.offer then
@@ -244,8 +247,8 @@
                         end
                     end
                 end
-                draw(s,Controls["C5MLModStatus"..i],update,Controls["C5MLModUpdateLabel"..i],
-                    Controls["C5MLRemove"..i],Controls["C5MLRestore"..i],downloads)
+                draw(s,row.C5MLModStatus,update,row.C5MLModUpdateLabel,
+                    row.C5MLRemove,row.C5MLRestore,downloads)
             end
         end
     end
@@ -519,7 +522,8 @@
         if not s or removing(s) then return end
         if change(s,s.job and 7 or 4) then render();advance() end
     end
-    Controls.C5MLLoaderName:SetText(loader.name.."  v"..loader.version)
+    Controls.C5MLLoaderName:SetText(loader.name)
+    Controls.C5MLLoaderVersion:SetText(versionLabel(loader.version))
     Controls.C5MLCurrent:SetText(uiText.status)
     Controls.C5MLAfter:SetText(uiText.actions)
     Controls.C5MLActivateLabel:SetText(uiText.activate)
@@ -528,7 +532,7 @@
         if not discover() then render();return end
         local wanted=candidates()
         if next(wanted) then
-            session.returnPage=page
+            session.returnScroll=position()
             local result=activateNew(session,wanted)
             if result~="done" then q.warning=result end
             log("activation="..result)
@@ -578,28 +582,28 @@
         advance()
     end)
     click(Controls.C5MLUpdate,function() action(states[loader]) end)
-    for i=1,rows do
-        local row=i
-        Controls["C5MLRemoveLabel"..row]:SetText(uiText.remove)
-        Controls["C5MLRestoreLabel"..row]:SetText(uiText.restore)
-        Controls["C5MLModNotesLabel"..row]:SetText(uiText.about)
-        click(Controls["C5MLModNotes"..row],function()
-            local s=at(row)
+    bindRow=function(index,row)
+        click(row.C5MLToggle,function() toggle(index) end)
+        row.C5MLRemoveLabel:SetText(uiText.remove)
+        row.C5MLRestoreLabel:SetText(uiText.restore)
+        row.C5MLModNotesLabel:SetText(uiText.about)
+        click(row.C5MLModNotes,function()
+            local s=at(index)
             if s and s.spec.offer and hasUpdate(s) then dialog(s) end
         end)
-        click(Controls["C5MLModUpdate"..row],function() action(at(row)) end)
-        click(Controls["C5MLRemove"..row],function()
-            local s=at(row)
+        click(row.C5MLModUpdate,function() action(at(index)) end)
+        click(row.C5MLRemove,function()
+            local s=at(index)
             if not s or s.job or s.spec.offer then return end
             if canLive(s) then
                 dialog(s,true)
             elseif change(s,5) then render() end
         end)
-        click(Controls["C5MLRestore"..row],function() if change(at(row),7) then render() end end)
+        click(row.C5MLRestore,function() if change(at(index),7) then render() end end)
     end
-    if session and session.returnPage then
-        page=session.returnPage
+    if session and session.returnScroll then
         show(true)
+        layout(session.returnScroll)
     else render() end
     local function tick(delta)
         elapsed=elapsed+delta

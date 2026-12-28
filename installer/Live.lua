@@ -33,7 +33,7 @@
             return
         end
         if not a.running or not updated.enabled then return end
-        session.returnPage=page
+        session.returnScroll=position()
         local result=activateNew(session,{[id]=fresh})
         local current=session.items[id]
         if result=="done" and (not current or current.state~="ready") then

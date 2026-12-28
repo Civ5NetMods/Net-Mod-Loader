@@ -75,6 +75,7 @@ static partial class Engine {
         data[DLC+"\\"+Lib]=Data["catalog"];
         data[DLC+@"\C5MLUpdate.exe"]=Data["worker"];
         data[DLC+@"\UI\C5MLToggle.dds"]=Data["C5MLToggle.dds"];
+        data[DLC+@"\UI\C5MLPanel.dds"]=Data["C5MLPanel.dds"];
         data[DLC+"\\"+Pkg]=Data["pkg"];
         data[DLC+@"\Action.lua"]=data[Helper+@"\Action.lua"]=action;
         data[Helper+"\\"+Info]=HelperManifest(action);

@@ -203,6 +203,16 @@ class Tests {
             dds[pixel(43,16)]>240 && dds[pixel(21,48)]>240 &&
             dds[pixel(21,16)+1]>dds[pixel(21,16)+2]+60 &&
             Math.Abs(dds[pixel(43,48)]-dds[pixel(43,48)+2])<24,"toggle on/off positions");
+        var sheet=File.ReadAllBytes(fresh.Location(Engine.DLC+@"\UI\C5MLPanel.dds"));
+        Assert(sheet.Length==128+256*256*4 && BitConverter.ToUInt32(sheet,0)==0x20534444 &&
+            BitConverter.ToInt32(sheet,12)==256 && BitConverter.ToInt32(sheet,16)==256,"panel DDS");
+        Func<int,int,int> texel=(x,y)=>128+(256*y+x)*4;
+        for(int i=0;i<12;i++){
+            int x=i%4*64,y=i/4*64;
+            Assert(sheet[texel(x,y)+3]==0 && sheet[texel(x+32,y+32)+3]==255,"round module icon");
+        }
+        int gold=texel(114,208);
+        Assert(sheet[gold+2]>230 && sheet[gold+1]>165 && sheet[gold]<120,"yellow activation button");
         Render(Screen(inspect(),"Close",false),Path.Combine(output,"en.png"));
         byte[] firstReceipt=File.ReadAllBytes(receipt);
         string info=fresh.Location(Engine.Helper+"\\"+Engine.Info);

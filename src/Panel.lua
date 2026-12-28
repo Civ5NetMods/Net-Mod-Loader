@@ -24,12 +24,11 @@ local function bind()
         dll=uiText.dll, network=uiText.network,
         error=uiText.error
     }
-    local page,rows = 1,@ROWS@
+    local rows,bindRow={},nil
     -- Only the panel includes offers. Session order is reserved for installed modules.
     local installed = catalog
     local catalog = {}
     for i,spec in ipairs(installed) do catalog[i]=spec end
-    local pages = 1
     local visible = false
     local function entry(spec)
         return session and session.items[spec.id] or {state=status}
@@ -63,46 +62,56 @@ local function bind()
         end
         return false
     end
-    local function installedName(spec)
-        return spec.name..(spec.releaseVersion and ("  v"..spec.releaseVersion) or "")
+    local icons={HostGuard=1,BanNations=2,NetSystemFixes=3,AntiCheat=4,HostTimer=5,
+        TurnAcceleration=6,LobbyStability=7,AntiCheatTester=8,LobbyDiagnostics=9,TestAddon=10}
+    local function position()
+        local value=Controls.C5MLScroll:GetScrollValue()
+        return value and value>=0 and value<=1 and value or 0
     end
+    local function layout(value)
+        Controls.C5MLList:CalculateSize()
+        Controls.C5MLList:ReprocessAnchoring()
+        Controls.C5MLScroll:CalculateInternalSize()
+        Controls.C5MLScroll:SetScrollValue(#catalog>5 and value or 0)
+    end
+    local count=0
     local function render()
-        pages = math.max(1,math.ceil(#catalog/rows))
-        page = math.min(page,pages)
-        Controls.C5MLPrev:SetHide(pages == 1)
-        Controls.C5MLPage:SetHide(pages == 1)
-        Controls.C5MLNext:SetHide(pages == 1)
         local changed = switchesChanged()
-        Controls.C5MLPage:SetText(page.." / "..pages)
-        Controls.C5MLPrev:SetDisabled(page == 1)
-        Controls.C5MLNext:SetDisabled(page == pages)
         local rejected=session and (session.rejected or 0)>0
         Controls.C5MLFooter:SetText(status~="done" and (labels[status] or labels.error)
             or rejected and uiText.invalidSignatures
             or #catalog == 0 and uiText.noMods
             or changed and uiText.restart
             or "")
-        for i=1,rows do
-            local spec = catalog[(page-1)*rows+i]
-            Controls["C5MLRow"..i]:SetHide(not spec)
-            if spec then
-                Controls["C5MLToggle"..i]:SetHide(spec.offer==true)
-                Controls["C5MLToggleLabel"..i]:SetHide(spec.offer==true)
-                Controls["C5MLRemove"..i]:SetHide(spec.offer==true)
+        local sizeChanged=count~=#catalog
+        local previous=sizeChanged and visible and position() or 0
+        for i=#catalog+1,count do rows[i].C5MLRow:SetHide(true) end
+        count=#catalog
+        for i,spec in ipairs(catalog) do
+            local row=rows[i]
+            if not row then
+                row={}
+                ContextPtr:BuildInstanceForControl("C5MLModuleRow",row,Controls.C5MLList)
+                rows[i]=row
+                bindRow(i,row)
             end
-            if spec and not spec.offer then
-                local e = entry(spec)
-                local on = e.next
-                if on == nil then on = e.enabled and e.state~="hookConflict" end
-                Controls["C5MLName"..i]:SetText(installedName(spec))
-                Controls["C5MLState"..i]:SetText(labels[e.state] or labels.error)
-                Controls["C5MLToggle"..i]:SetDisabled(not session or e.locked==true or e.state=="stopping")
-                Controls["C5MLOn"..i]:SetHide(not on)
-                Controls["C5MLOff"..i]:SetHide(not not on)
-                Controls["C5MLToggleLabel"..i]:SetText(on and uiText.toggleOn or uiText.toggleOff)
-                Controls["C5MLToggle"..i]:SetToolTipString(on and uiText.disable or uiText.enable)
+            row.C5MLRow:SetHide(false)
+            local icon=icons[spec.id] or 11
+            row.C5MLIcon:SetTextureOffsetVal((icon%4)*64,math.floor(icon/4)*64)
+            row.C5MLName:SetText(spec.name)
+            row.C5MLName:SetToolTipString(spec.name)
+            if not spec.offer then
+                local e=entry(spec)
+                local on=e.next
+                if on==nil then on=e.enabled and e.state~="hookConflict" end
+                row.C5MLToggle:SetDisabled(not session or e.locked==true or e.state=="stopping")
+                row.C5MLOn:SetHide(not on)
+                row.C5MLOff:SetHide(not not on)
+                row.C5MLToggleLabel:SetText(on and uiText.toggleOn or uiText.toggleOff)
+                row.C5MLToggle:SetToolTipString(on and uiText.disable or uiText.enable)
             end
         end
+        if sizeChanged and visible then layout(previous) end
         if renderUpdates then renderUpdates() end
         if conflicts.notice then Controls.C5MLFooter:SetText(conflicts.notice) end
     end
@@ -181,7 +190,7 @@ local function bind()
     end
     -- @include Conflicts.lua
     local function toggle(i)
-        local spec=catalog[(page-1)*rows+i]
+        local spec=catalog[i]
         if not spec or spec.offer or not session or (changing and changing(spec)) then return end
         local e=entry(spec)
         if e.locked or e.state=="stopping" or conflicts.choice then return end
@@ -197,11 +206,17 @@ local function bind()
     local function show(value)
         if applying and applying() and not value then return end
         if value and discover then discover() end
-        if session and not value then session.returnPage=nil end
+        if session and not value then session.returnScroll=nil end
         reports={}
         visible = value
         Controls.C5MLOverlay:SetHide(not value)
-        if value then conflicts.recover();render();conflicts.prompt() end
+        if value then
+            local scroll=position()
+            conflicts.recover()
+            render()
+            layout(scroll)
+            conflicts.prompt()
+        end
     end
     local function click(button,fn) button:RegisterCallback(Mouse.eLClick,fn) end
     conflicts.bind(click)
@@ -214,12 +229,6 @@ local function bind()
     Controls.C5MLHeading:SetText(uiText.module)
     click(Controls.C5MLOpen,function() show(true) end)
     click(Controls.C5MLClose,function() show(false) end)
-    click(Controls.C5MLPrev,function() page=math.max(1,page-1); render() end)
-    click(Controls.C5MLNext,function() page=math.min(pages,page+1); render() end)
-    for i=1,rows do
-        local row=i
-        click(Controls["C5MLToggle"..i],function() toggle(row) end)
-    end
     ContextPtr:SetInputHandler(function(msg,code)
         if conflicts.choice and msg==KeyEvents.KeyDown and code==Keys.VK_ESCAPE then conflicts.cancel();return true end
         if visible and msg==KeyEvents.KeyDown and code==Keys.VK_ESCAPE then show(false); return true end
