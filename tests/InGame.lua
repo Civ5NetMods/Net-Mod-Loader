@@ -34,6 +34,7 @@ slot.items.Old.Session=true
 slot.order[#slot.order+1]={id="Dual"}
 slot.items.Dual={enabled=true,Session=true,base="base/",state="ready",module={C5MLSessionInGame=1}}
 local dual=0
+local messages={}
 local function run()
     local ctx={}
     function ctx:SetShutdown(f) self.close=f end
@@ -53,7 +54,7 @@ local function run()
         end
         return {}
     end
-    local env={Events=events,PopupPriority=priority,ContextPtr=ctx,print=function()end,
+    local env={Events=events,PopupPriority=priority,ContextPtr=ctx,print=function(s)messages[#messages+1]=s end,
         Game={IsNetworkMultiPlayer=function()return multi end}}
     setfenv(assert(loadstring(code)),setmetatable(env,{__index=_G}))()
     return ctx.close
@@ -62,9 +63,11 @@ assert(not run() and events.ActivePlayerTurnStart.empty())
 multi=true
 local release=makeRows({[2]={HostBox={}}})
 local first=run()
+assert(#messages==0, "InGame startup should be silent")
 events.SequenceGameInitComplete.fire()
 events.SequenceGameInitComplete.fire()
 events.ActivePlayerTurnStart.fire()
+assert(table.concat(messages,"\n"):find("C5ML Broken turn failed",1,true), "missing callback error")
 assert(starts==1 and turns==1 and loads==3 and dual==1 and priority[channel]==nil)
 local last=makeRows({[2]={HostBox={}}})
 release()

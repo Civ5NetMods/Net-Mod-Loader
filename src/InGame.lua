@@ -41,7 +41,6 @@ local function cmlWatchGame()
     listen(Events.ActivePlayerTurnStart,"turn")
     listen(Events.SequenceGameInitComplete,"loaded")
     listen(Events.MultiplayerGameHostMigration,"hostChanged")
-    print("C5ML InGame listening")
 end
 local ok,why=pcall(cmlWatchGame)
 if not ok then print("C5ML InGame failed: "..tostring(why)) end
