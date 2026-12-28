@@ -104,6 +104,8 @@ static void load(U k,void *data,int legacy){
         const C5MLHooksV2 *h=shared(&service);
         CHECK(h && h->count==expected[k]);
         CHECK(c5mlAttachV2(&m->bindings,&m->life,h,names[k]));
+        C5MLCanYieldFn query=GetProcAddress(m->dll,"C5MLCanYield");
+        for(U j=0;j<m->bindings.count;j++)m->bindings.links[j].canYield=query;
         CHECK(m->bindings.count==h->count);
         for(U j=0;j<h->count;j++){
             const C5MLHook *p=&probes[k][j];

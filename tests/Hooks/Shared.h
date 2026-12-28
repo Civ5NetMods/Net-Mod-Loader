@@ -1,6 +1,16 @@
 // Included from Host.c. The same read-only slot survives both load orders.
 static Module c={.life=C5ML_LIFETIME_INIT},d={.life=C5ML_LIFETIME_INIT},e={.life=C5ML_LIFETIME_INIT};
 static unsigned order,mask,postCount,seenResult,seenStatus;
+static unsigned yieldOK,cooperativeCalls;
+static int allow(C5MLHandler handler){CHECK(handler);return yieldOK;}
+static int cooperate(C5MLCall *f){
+    C5MLCooperative *c=(C5MLCooperative *)f;
+    CHECK(c->available==yieldOK && f->args[2]==20);
+    ++cooperativeCalls;
+    c->available=1; // cannot reverse a veto
+    f->result=750;
+    return 1;
+}
 static void granted(unsigned groups){mask=groups;}
 static int readFirst(C5MLCall *f){
     CHECK(f->args[2]==16);
@@ -116,6 +126,19 @@ static void sharedCases(void){
     unbindShared(&a);
     plan[2].phase=C5ML_FILTER;
     CHECK(!c5mlAttachV2(&a.bindings,&a.life,&choice,"Test"));
+    C5MLRule rule={C5ML_COOPERATIVE,0,1,0};
+    C5MLHook co=three;
+    co.handle=cooperate;
+    C5MLHooksV2 control={sizeof control,2,1,&co,0,&rule,0};
+    CHECK(!c5mlAttachV2(&a.bindings,&a.life,&control,"Pause"));
+    rule.writes=0;
+    CHECK(c5mlAttachV2(&a.bindings,&a.life,&control,"Pause") && c5mlPublish(&a.life));
+    d.bindings.links[0].canYield=allow;
+    CHECK(TRY(1)==21 && cooperativeCalls==1 && seenStatus==C5ML_FORWARDED);
+    yieldOK=1;
+    CHECK(TRY(1)==750 && cooperativeCalls==2 && seenStatus==C5ML_CONSUMED);
+    CHECK(TRY(42)==900 && cooperativeCalls==2);
+    unbindShared(&a);
     for(U j=1;j<5;j++)unbindShared(all[j]);
     CHECK(table[1]==original3 && table[2]==original0);
 }

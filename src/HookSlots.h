@@ -15,6 +15,7 @@ typedef struct {
     C5MLSubscription subscription;
     const C5MLHook *hook;
     const char *owner;
+    C5MLCanYieldFn canYield;
     C5MLRule rule;  // phase 0 denotes an exclusive legacy binding
 } C5MLLink;
 typedef struct {
@@ -39,13 +40,31 @@ static unsigned c5mlPhase(const C5MLLink *l){
     if(l->rule.phase)return l->rule.phase;
     return l->route->shape==C5ML_AFTER_INT0?C5ML_OBSERVE_AFTER:C5ML_REPLACE;
 }
+static unsigned c5mlRank(unsigned phase){
+    return phase==C5ML_COOPERATIVE?5:phase*2;
+}
 static int c5mlEarlier(const C5MLLink *a,const C5MLLink *b){
-    unsigned x=c5mlPhase(a),y=c5mlPhase(b);
+    unsigned x=c5mlRank(c5mlPhase(a)),y=c5mlRank(c5mlPhase(b));
     if(x!=y)return x<y;
     if(a->rule.priority!=b->rule.priority)return a->rule.priority>b->rule.priority;
     const char *p=a->owner,*q=b->owner;
     while(*p && *p==*q){++p;++q;}
     return (unsigned char)*p<(unsigned char)*q;
+}
+// Earlier filters may have returned and retired. Reacquire their exact
+// generation, and never query observers or a handler from a new invocation.
+static int c5mlAvailable(const C5MLBatch *batch){
+    for(unsigned i=0;i<batch->after;i++){
+        C5MLRecipient r=batch->tickets[i];
+        const C5MLLink *l=c5mlAcquireRecipient(r);
+        if(!l)return 0;
+        unsigned phase=c5mlPhase(l);
+        int ok=!l->canYield || (phase!=C5ML_FILTER && phase!=C5ML_REPLACE) ||
+               l->canYield(l->hook->handle)==1;
+        c5mlReleaseRecipient(r);
+        if(!ok)return 0;
+    }
+    return 1;
 }
 static int c5mlBefore(C5MLRoute *route,C5MLCall *f,C5MLBatch *batch){
     batch->count=batch->after=0;
@@ -77,11 +96,13 @@ static int c5mlBefore(C5MLRoute *route,C5MLCall *f,C5MLBatch *batch){
         C5MLRecipient r=batch->tickets[i];
         const C5MLLink *l=r.subscription->callbacks;
         if(!handled && __atomic_load_n(route->entry,__ATOMIC_ACQUIRE)==route->bridge){
-            C5MLCall temp=*f;
-            int consume=l->hook->handle(&temp);
+            C5MLCooperative temp={*f,1};
+            if(l->rule.phase==C5ML_COOPERATIVE)temp.available=c5mlAvailable(batch);
+            unsigned available=temp.available;
+            int consume=l->hook->handle(&temp.call);
             if(l->rule.phase!=C5ML_OBSERVE_BEFORE){
-                for(unsigned j=0;j<3;j++)if(l->rule.writes&(1u<<j))f->args[j]=temp.args[j];
-                if(consume==1){f->result=temp.result;handled=1;}
+                for(unsigned j=0;j<3;j++)if(l->rule.writes&(1u<<j))f->args[j]=temp.call.args[j];
+                if(available && consume==1){f->result=temp.call.result;handled=1;}
             }
         }
         c5mlReleaseRecipient(r);
@@ -160,9 +181,9 @@ static inline unsigned c5mlOriginal(unsigned entry,unsigned observed){
 static int c5mlRuleOK(const C5MLHook *h,const C5MLRule *p){
     if(!h->entry || !h->original || !h->handle || h->shape<1 || h->shape>5)return 0;
     if(!p)return 1;
-    if(p->phase<C5ML_OBSERVE_BEFORE || p->phase>C5ML_OBSERVE_AFTER || p->group>=16)return 0;
+    if(p->phase<C5ML_OBSERVE_BEFORE || p->phase>C5ML_COOPERATIVE || p->group>=16)return 0;
     if(h->shape==C5ML_AFTER_INT0 && p->phase!=C5ML_OBSERVE_AFTER)return 0;
-    if(p->phase==C5ML_OBSERVE_BEFORE || p->phase==C5ML_OBSERVE_AFTER)return !p->writes;
+    if(p->phase==C5ML_OBSERVE_BEFORE || p->phase==C5ML_OBSERVE_AFTER || p->phase==C5ML_COOPERATIVE)return !p->writes;
     unsigned allowed=h->shape==C5ML_VOID_WORD?1:h->shape==C5ML_VOID_PTR_WORD?3:7;
     return !(p->writes&~allowed);
 }
@@ -208,7 +229,7 @@ static int c5mlRollback(C5MLBindings *b,unsigned keep){
         if(!c5mlUnsubscribe(&r->topic,&link->subscription))return 0;
         if(!r->topic.extent && __atomic_load_n(r->entry,__ATOMIC_ACQUIRE)==r->bridge)
             c5mlExchange(r->entry,r->bridge,r->original);
-        link->route=0;link->hook=0;link->owner=0;
+        link->route=0;link->hook=0;link->owner=0;link->canYield=0;
         --b->count;
     }
     return 1;

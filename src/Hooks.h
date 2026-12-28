@@ -37,6 +37,12 @@ typedef const C5MLHooks *(*C5MLBindHooksFn)(const C5MLHookService *);
 // compatible. Export both for a mutually exclusive fallback on older loaders.
 enum { C5ML_SHARED_ABI=2, C5ML_SHARED_LIMIT=16 };
 enum { C5ML_OBSERVE_BEFORE=1, C5ML_FILTER, C5ML_REPLACE, C5ML_OBSERVE_AFTER };
+// Runs after ordinary filters and before a replacement. No argument writes.
+// When available is zero, abandon the attempt and let dispatch continue.
+enum { C5ML_COOPERATIVE=5 };
+typedef struct { C5MLCall call; unsigned available; } C5MLCooperative;
+// Optional V2 export C5MLCanYield. A pure query, no retained pointers.
+typedef int (*C5MLCanYieldFn)(C5MLHandler ownHandler);
 enum { C5ML_FORWARDED=1, C5ML_CONSUMED };
 // Only OBSERVE_AFTER receives this extended copy. Do not follow pointers
 // after the call. CONSUMED includes a replacement that ran the original itself.

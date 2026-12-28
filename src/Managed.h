@@ -116,6 +116,10 @@ static int openInstance(VM *L){
             const C5MLHooksV2 *hooks=shared(&service);
             described=hooks!=0;
             attached=c5mlAttachV2(&s->hooks,&s->runtime.lifetime,hooks,id);
+            if(attached){
+                C5MLCanYieldFn query=(C5MLCanYieldFn)GetProcAddress(s->image,"C5MLCanYield");
+                for(unsigned i=0;i<s->hooks.count;i++)s->hooks.links[i].canYield=query;
+            }
         }else{
             const C5MLHookService service={sizeof service,C5ML_HOOK_ABI,GetModuleHandleW(0),c5mlMatchesExe};
             const C5MLHooks *hooks=bind(&service);
