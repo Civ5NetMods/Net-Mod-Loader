@@ -30,13 +30,14 @@ end
 -- A loader-owned controller rechecks the verified image on every open.
 -- Only native modules with an explicit close handle can use this path.
 local function openManaged(e)
-    local ok,api,stop,other=pcall(e.reopen)
-    e.hookOwner=nil
+    local ok,api,stop,other,groups=pcall(e.reopen)
+    e.hookOwner,e.blocked,e.retryLater=nil,nil,nil
     if not ok or type(api)~="table" or type(stop)~="function" then
         local errors={network=true,integrity=true,api=true,busy=true,incompatible=true,hookConflict=true}
         e.state=ok and errors[stop] and stop or "dll"
         if e.state=="hookConflict" then
             e.hookOwner=other
+            e.blocked=groups or {{owner=other}}
             log("hook conflict "..tostring(e.id).." / "..tostring(other))
         end
         return false
@@ -49,6 +50,7 @@ local function openManaged(e)
         e.state="network"
         return false
     end
+    if type(other)=="table" then e.blocked=other end
     e.module,e.stop,e.state,e.enabled,e.next,e.cold=api,stop,"ready",true,nil,nil
     return true
 end

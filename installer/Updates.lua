@@ -509,7 +509,7 @@
             poll(op)
         elseif first and first.job.live and (first.job.op==5 or first.job.ready) then
             -- Never stop a running mod from another menu or while entering a room.
-            if visible and not details then beginLive(first) end
+            if visible and not details and not conflicts.choice then beginLive(first) end
         elseif first then
             q.active={target=first.spec.target,item=first,job=first.job}
             poll(3)

@@ -23,6 +23,7 @@ typedef struct {
     C5MLLink links[C5ML_SHARED_LIMIT];
     void (*ownerGone)(void);
     const char *conflict;
+    const char *blocked[16]; // first conflicting owner in each atomic group
 } C5MLBindings;
 typedef void (__thiscall *C5MLVoid1)(void *,unsigned);
 typedef void (__thiscall *C5MLVoid2)(void *,void *,unsigned);
@@ -210,6 +211,7 @@ static C5MLRoute *c5mlRouteFor(const C5MLHook *h,const C5MLRule *rule,C5MLBindin
                (rule->writes&l->rule.writes) ||
                (rule->phase==C5ML_REPLACE && l->rule.phase==C5ML_REPLACE)){
                 b->conflict=l->owner;
+                b->blocked[rule?rule->group:0]=l->owner;
                 return 0;
             }
         }
@@ -254,6 +256,7 @@ static int c5mlAdd(C5MLBindings *b,C5MLLifetime *life,const C5MLHook *h,
 }
 static int c5mlAttachLegacy(C5MLBindings *b,C5MLLifetime *life,const C5MLHooks *set,const char *owner){
     b->conflict=0;
+    for(unsigned i=0;i<16;i++)b->blocked[i]=0;
     if(b->count || !set || set->size!=sizeof *set || set->abi!=C5ML_HOOK_ABI ||
        !set->items || !set->count || set->count>C5ML_MAX_HOOKS)return 0;
     for(unsigned i=0;i<set->count;i++){
@@ -271,6 +274,7 @@ static inline int c5mlAttach(C5MLBindings *b,C5MLLifetime *life,const C5MLHooks 
 }
 static inline int c5mlAttachV2(C5MLBindings *b,C5MLLifetime *life,const C5MLHooksV2 *set,const char *owner){
     b->conflict=0;
+    for(unsigned i=0;i<16;i++)b->blocked[i]=0;
     if(b->count || !set || set->size!=sizeof *set || set->abi!=C5ML_SHARED_ABI ||
        !set->items || !set->rules || !owner || !*owner || !set->count || set->count>C5ML_SHARED_LIMIT)return 0;
     unsigned requested=0,active=0;

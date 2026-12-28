@@ -34,14 +34,16 @@ local function bind()
         return session and session.items[spec.id] or {state=status}
     end
     local renderUpdates,changing,discover,applying
+    local conflicts={}
     -- One query per visible module instance each time the panel is opened.
     -- Redrawing update progress must not poll modules or start network work.
     local reports={}
     local function compatibilityWarning(e)
         if not e.enabled then return end
-        if e.state=="hookConflict" then return uiText.hookConflict,uiText.hookOwner.." "..tostring(e.hookOwner) end
+        if e.state=="hookConflict" then return uiText.hookConflict,conflicts.tip(e) end
         if e.state=="incompatible" then return uiText.incompatible,uiText.incompatibleTip end
         if e.state~="ready" or type(e.module)~="table" then return end
+        if e.blocked then return uiText.partial,conflicts.tip(e) end
         local check=e.module.C5MLCompatibility
         if type(check)~="function" then return end
         local code=reports[e.module]
@@ -90,7 +92,7 @@ local function bind()
             if spec and not spec.offer then
                 local e = entry(spec)
                 local on = e.next
-                if on == nil then on = e.enabled end
+                if on == nil then on = e.enabled and e.state~="hookConflict" end
                 Controls["C5MLName"..i]:SetText(installedName(spec))
                 Controls["C5MLState"..i]:SetText(labels[e.state] or labels.error)
                 Controls["C5MLToggle"..i]:SetDisabled(not session or e.locked==true or e.state=="stopping")
@@ -101,6 +103,7 @@ local function bind()
             end
         end
         if renderUpdates then renderUpdates() end
+        if conflicts.notice then Controls.C5MLFooter:SetText(conflicts.notice) end
     end
     -- Only a ready module may opt into pausing dispatch while keeping its DLL.
     -- A missing or failing readiness check preserves the restart workflow.
@@ -136,16 +139,19 @@ local function bind()
                 if e.state~="stopping" then changed=true end
             end
         end
-        if changed then render() end
+        if conflicts.recover() or changed then render() end
     end
-    local function setSwitch(spec,on)
-        local e=entry(spec)
+    local function saveSwitch(spec,on)
         local saved,result = pcall(function()
             local db = settings()
             db.SetValue("Enabled_"..spec.id, on and "1" or "0")
             return preference(db,spec) == on
         end)
-        if saved and result then
+        return saved and result
+    end
+    local function setSwitch(spec,on)
+        local e=entry(spec)
+        if saveSwitch(spec,on) then
             if e.reopen then
                 if on==e.enabled then
                     e.next=nil
@@ -171,14 +177,19 @@ local function bind()
         end
         return false
     end
+    -- @include Conflicts.lua
     local function toggle(i)
         local spec=catalog[(page-1)*rows+i]
         if not spec or spec.offer or not session or (changing and changing(spec)) then return end
         local e=entry(spec)
-        if e.locked or e.state=="stopping" then return end
+        if e.locked or e.state=="stopping" or conflicts.choice then return end
+        conflicts.notice=nil
+        if e.reopen and e.next==nil and e.state=="hookConflict" and conflicts.ask(spec) then return end
         local on=e.next
         if on==nil then on=e.enabled end
-        if setSwitch(spec,not on) then render()
+        if not on and e.reopen and not e.enabled and e.next==nil then
+            conflicts.enable(spec)
+        elseif setSwitch(spec,not on) then conflicts.recover();render()
         else Controls.C5MLFooter:SetText(uiText.saveFailed) end
     end
     local function show(value)
@@ -188,9 +199,10 @@ local function bind()
         reports={}
         visible = value
         Controls.C5MLOverlay:SetHide(not value)
-        if value then render() end
+        if value then conflicts.recover();render();conflicts.prompt() end
     end
     local function click(button,fn) button:RegisterCallback(Mouse.eLClick,fn) end
+    conflicts.bind(click)
     local caption = uiText.caption
     Controls.C5MLOpen:SetText(caption)
     Controls.C5MLTitle:SetText(uiText.title)
@@ -207,6 +219,7 @@ local function bind()
         click(Controls["C5MLToggle"..i],function() toggle(row) end)
     end
     ContextPtr:SetInputHandler(function(msg,code)
+        if conflicts.choice and msg==KeyEvents.KeyDown and code==Keys.VK_ESCAPE then conflicts.cancel();return true end
         if visible and msg==KeyEvents.KeyDown and code==Keys.VK_ESCAPE then show(false); return true end
         return false
     end)

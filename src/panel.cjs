@@ -67,5 +67,14 @@ module.exports = function panel(rows) {
     '<Label ID="C5MLNotesBody" Anchor="L,T" Offset="54,88" WrapWidth="670" Font="TwCenMT18" ColorSet="Beige_Black_Alpha" String=""/>',
     button('Dismiss',46,50,150,'DismissLabel','L,B'),
     button('Install',46,50,230,'InstallLabel','R,B'),'</Grid>','</Container>');
+  lines.splice(-1,0,
+    '<Container ID="C5MLChoice" Anchor="C,C" Size="Full,Full" Hidden="1">',
+    '<Box Style="BGBlock" ConsumeMouse="1"/>',
+    '<Grid Anchor="C,C" Size="756,392" Padding="0,0" Style="Grid9DetailFive140" ConsumeMouse="1">',
+    text('ChoiceTitle',0,40,670,20,'C,T'),
+    '<Label ID="C5MLChoiceBody" Anchor="L,T" Offset="54,86" WrapWidth="648" Font="TwCenMT18" ColorSet="Beige_Black_Alpha" String=""/>',
+    button('Keep',48,92,320,'KeepLabel','L,B'),
+    button('Switch',48,92,320,'SwitchLabel','R,B'),
+    button('ChoiceCancel',0,46,190,'ChoiceCancelLabel','C,B'),'</Grid>','</Container>');
   return lines.join('\n');
 };

@@ -7,7 +7,8 @@ const key='__Civ5ModLoader_'+helper.replaceAll('-','_');
 const rows=5;
 const fill=s=>s.replaceAll('@KEY@',key).replaceAll('@ID@',helper).replaceAll('@REGISTRY@','@REG@');
 const panel=get('Panel.lua').replaceAll('@ROWS@',String(rows))
-    .replace('-- @include Strings.lua',()=>get('Strings.lua'));
+    .replace('-- @include Strings.lua',()=>get('Strings.lua'))
+    .replace('-- @include Conflicts.lua',()=>get('Conflicts.lua'));
 const startup=get('Startup.lua'),bridge=get('Bridge.lua'),action=get('Action.lua');
 const items={
  'MPList.lua':fill(get('PlayerRows.lua'))+'\n',

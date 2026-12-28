@@ -43,6 +43,8 @@ enum { C5ML_COOPERATIVE=5 };
 typedef struct { C5MLCall call; unsigned available; } C5MLCooperative;
 // Optional V2 export C5MLCanYield. A pure query, no retained pointers.
 typedef int (*C5MLCanYieldFn)(C5MLHandler ownHandler);
+// Optional C5MLGroupName export. Static UTF-8 caption, or NULL for no label.
+typedef const char *(*C5MLGroupNameFn)(unsigned group,int russian);
 enum { C5ML_FORWARDED=1, C5ML_CONSUMED };
 // Only OBSERVE_AFTER receives this extended copy. Do not follow pointers
 // after the call. CONSUMED includes a replacement that ran the original itself.

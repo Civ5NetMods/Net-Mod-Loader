@@ -87,6 +87,24 @@ static int readCompatibility(VM *L){
     lua_pushinteger(L,(int)code);
     return 1;
 }
+// Copy labels while the signed module is resident. No native pointers in Lua.
+static void pushConflicts(VM *L,Instance *s){
+    C5MLGroupNameFn name=(C5MLGroupNameFn)GetProcAddress(s->image,"C5MLGroupName");
+    lua_createtable(L,0,0);
+    int n=0;
+    for(U i=0;i<16;i++)if(s->hooks.blocked[i]){
+        lua_createtable(L,0,4);
+        str(L,"owner",s->hooks.blocked[i]);integer(L,"group",i);
+        if(name)for(int ru=0;ru<2;ru++){
+            const char *text=name(i,ru);
+            if(!text)continue;
+            U j=0;
+            while(j<192 && text[j] && (B)text[j]>=32 && text[j]!='[' && text[j]!=']')++j;
+            if(j && j<192 && !text[j])str(L,ru?"ru":"en",text);
+        }
+        lua_rawseti(L,-2,++n);
+    }
+}
 static int openInstance(VM *L){
     U t=(U)lua_tointeger(L,UP1);
     Instance *s=instances+t;
@@ -129,8 +147,10 @@ static int openInstance(VM *L){
         if(!attached){
             int unsupported=!described && compatibility(s)==C5ML_COMPAT_NONE;
             if(s->hooks.conflict){
+                failOpen(L,"hookConflict");lua_pushstring(L,s->hooks.conflict);
+                pushConflicts(L,s);
                 releaseImage(s);
-                failOpen(L,"hookConflict");lua_pushstring(L,s->hooks.conflict);return 3;
+                return 4;
             }
             releaseImage(s);return failOpen(L,unsupported?"incompatible":"api");
         }
@@ -149,6 +169,7 @@ static int openInstance(VM *L){
         lua_setfield(L,-3,"C5MLCompatibility"); // api, stop, callback
     }
     ownInstance(L,s);
+    if((shared || bind) && s->hooks.conflict){pushConflicts(L,s);return n+1;}
     return n;
 }
 // Only the full, signed helper scan may publish a controller. UI-only rescans

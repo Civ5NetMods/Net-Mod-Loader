@@ -112,6 +112,7 @@ static void sharedCases(void){
     C5MLRule plan[]={{1,0,0,0},{3,0,0,0},{4,0,0,0}};
     C5MLHooksV2 choice={sizeof choice,2,3,combo,0,plan,granted};
     CHECK(!c5mlAttachV2(&a.bindings,&a.life,&choice,"Test") && a.bindings.conflict==names[3]);
+    CHECK(a.bindings.blocked[0]==names[3]);
     CHECK(!a.bindings.count && table[0]==original1 && table[1]==saved3);
     plan[1]=(C5MLRule){2,10,4,0};
     CHECK(!c5mlAttachV2(&a.bindings,&a.life,&choice,"Test") && a.bindings.conflict==names[2]);
@@ -120,6 +121,7 @@ static void sharedCases(void){
     plan[1].writes=4;
     plan[0].group=plan[1].group=2;
     CHECK(c5mlAttachV2(&a.bindings,&a.life,&choice,"Test") && mask==1 && a.bindings.count==1);
+    CHECK(!a.bindings.blocked[0] && a.bindings.blocked[2]==names[2]);
     CHECK(table[0]==original1 && table[1]==saved3 && c5mlPublish(&a.life));
     C5MLInt0 read=table[2];step=0;
     CHECK(read(&step)==1 && seenResult==1 && seenStatus==C5ML_FORWARDED);

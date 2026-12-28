@@ -7,6 +7,17 @@ local function localized(russian,english)
 end
 local uiText={
     hookConflict=localized("Конфликт модов","Mod conflict"),
+    hookChoose=localized("Какой мод оставить включённым?","Which mod should stay on?"),
+    hookBlocked=localized("Не удалось включить %s. Сейчас работает %s.","Could not enable %s. %s is currently running."),
+    hookFeature=localized("Недоступная функция","Unavailable feature"),
+    hookShared=localized("Оба мода требуют исключительного доступа к одной функции игры.","Both mods require exclusive access to the same game function."),
+    hookLater=localized("Сейчас мод занят. Выбор вступит в силу после перезапуска игры.","The mod is busy. Your choice will take effect after restarting the game."),
+    hookWait=localized("Повторное подключение при освобождении мода.","Will retry when the mod is idle."),
+    hookBack=localized("Переключение не удалось. Предыдущий мод восстановлен.","Could not switch. The previous mod is running again."),
+    hookFailed=localized("Не удалось восстановить мод. Проверьте его статус.","Could not restore the mod. Check its status."),
+    hookKeep=localized("Оставить текущий мод","Keep current mod"),
+    hookSwitch=localized("Включить выбранный мод","Enable selected mod"),
+    hookRestart=localized("Сменить при перезапуске","Switch on restart"),
     hookOwner=localized("Этот вызов игры уже обрабатывает мод","This game call is already handled by"),
     incompatible=localized("Мод несовместим с игрой","Incompatible with this game"),
     incompatibleTip=localized("Мод не поддерживает текущую версию игры. Проверьте, есть ли обновление мода.","This mod does not support your version of the game. Check for a mod update."),

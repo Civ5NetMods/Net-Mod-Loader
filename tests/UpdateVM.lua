@@ -212,6 +212,57 @@ local function run(ru,offline,mode,language)
             c.click()
         end
         assert(Controls.C5MLApply.hidden and Controls.C5MLUndo.hidden)
+        if mode=="hookChoice" then
+            local a,b=slot.items.HostGuard,slot.items.Sample2
+            local idle,fail,partial=true,false,false
+            local used,opens=true,0
+            local groups={{owner="HostGuard",group=2,ru="Обработка шага",en="Step processing"}}
+            local function api() return {C5MLCanToggle=function()return idle and 1 or 0 end} end
+            local function stopA() used=false;return 1 end
+            a.reopen=function() used=true;return api(),stopA end
+            a.module,a.stop,a.enabled,a.state=api(),stopA,true,"ready"
+            b.enabled,b.state=false,"off"
+            b.reopen=function()
+                opens=opens+1
+                if used and not partial then return nil,"hookConflict","HostGuard",groups end
+                if fail then return nil,"api" end
+                return api(),function()return 1 end,used and groups or nil
+            end
+            press("Toggle2")
+            assert(Controls.C5MLChoice.hidden==false and Controls.C5MLOn2.hidden and used)
+            assert(Controls.C5MLChoiceBody.text:find("Host Guard",1,true))
+            assert(Controls.C5MLChoiceBody.text:find(ru and groups[1].ru or groups[1].en,1,true))
+            assert(ContextPtr.key(1,27) and Controls.C5MLChoice.hidden and not b.enabled)
+            press("Toggle2");press("Keep")
+            assert(used and b.state=="off" and prefs.Enabled_Sample2=="0")
+            press("Toggle2");fail=true;press("Switch")
+            assert(used and a.state=="ready" and b.state=="off" and prefs.Enabled_Sample2=="0")
+            fail=false;press("Toggle2");press("Switch")
+            assert(not used and a.state=="off" and b.state=="ready")
+            assert(prefs.Enabled_HostGuard=="0" and prefs.Enabled_Sample2=="1")
+            press("Toggle2");press("Toggle1");idle=false;press("Toggle2");press("Switch")
+            assert(used and a.next==false and b.next and b.state=="off")
+            assert(prefs.Enabled_HostGuard=="0" and prefs.Enabled_Sample2=="1")
+            press("Undo")
+            assert(used and not b.enabled and a.next==nil and b.next==nil)
+            assert(prefs.Enabled_HostGuard=="1" and prefs.Enabled_Sample2=="0")
+            idle=true;partial=true;press("Toggle2")
+            assert(b.state=="ready" and b.blocked and Controls.C5MLState2.tip:find("Host Guard",1,true))
+            assert(Controls.C5MLState2.text==(ru and "Работает частично" or "Partially supported"))
+            local before=opens
+            idle=false;press("Toggle1")
+            assert(not used and b.retryLater and opens==before)
+            idle=true;tick();tick()
+            assert(b.state=="ready" and not b.blocked and opens==before+1)
+            assert(Controls.C5MLCompat2.hidden and prefs.Enabled_Sample2=="1")
+            press("Toggle2");press("Toggle1")
+            b.enabled,b.state,b.blocked,b.hookOwner=true,"hookConflict",groups,"HostGuard"
+            press("Close");press("Open")
+            assert(not Controls.C5MLChoice.hidden and Controls.C5MLOn2.hidden)
+            press("ChoiceCancel");press("Toggle1")
+            assert(b.state=="ready" and b.enabled and not b.blocked)
+            return
+        end
         if mode=="compatibility" then
             local one,two=Controls.C5MLState1,Controls.C5MLState2
             assert(queries==1 and one.color=="Gold_Medal" and not Controls.C5MLCompat1.hidden)
@@ -555,6 +606,7 @@ end
 run(false,false,"install","de_DE")
 run(true,false,"current","ru-RU")
 for _,ru in ipairs({true,false}) do
+    run(ru,false,"hookChoice")
     run(ru,true,"gameExit")
     run(ru,true,"gameQueue")
     run(ru,true,"gameFailure")
