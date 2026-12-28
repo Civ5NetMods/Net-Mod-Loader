@@ -30,7 +30,11 @@ assert(row:find("C5MLLoaderName") and row:find("C5MLUpdateStatus") and not row:f
 assert(not row:find("C5MLToggle") and row:find("C5MLLoaderIcon"))
 local template=assert(xml:match('<Instance Name="C5MLModuleRow">(.-)</Instance>'))
 assert(template:find('ID="C5MLIcon"') and template:find('ID="C5MLOn"') and template:find('ID="C5MLOff"'))
-assert(xml:find('<ScrollPanel ID="C5MLScroll".-<Stack ID="C5MLList".-</ScrollPanel>'))
+local scroll=assert(xml:match('<ScrollPanel ID="C5MLScroll".-</ScrollPanel>'))
+assert(scroll:find('Size="904,408"') and scroll:find('<Stack ID="C5MLList"[^>]*>%s*<Box ID="C5MLLoaderRow"'))
+assert(scroll:find('</Box>%s*</Stack>%s*</ScrollPanel>'))
+local centered='Anchor="L,C" Offset="12,0" Size="43,43"'
+assert(row:find('ID="C5MLLoaderIcon" '..centered,1,true) and template:find('ID="C5MLIcon" '..centered,1,true))
 assert(not xml:find('ID="C5MLNext"') and not xml:find('ID="C5MLPage"') and not xml:find('ID="C5MLPrev"'))
 assert(xml:find('ID="C5MLActivate">.-Texture="C5MLPanel.dds".-ID="C5MLActivateLabel"'))
 local function run(ru,offline,mode,language)

@@ -209,7 +209,9 @@ class Tests {
         Func<int,int,int> texel=(x,y)=>128+(256*y+x)*4;
         for(int i=0;i<12;i++){
             int x=i%4*64,y=i/4*64;
-            Assert(sheet[texel(x,y)+3]==0 && sheet[texel(x+32,y+32)+3]==255,"round module icon");
+            Assert(sheet[texel(x,y)+3]==0 && sheet[texel(x+21,y+21)+3]==255 &&
+                sheet[texel(x+21,y+1)+3]>128 && sheet[texel(x+21,y+41)+3]>128 &&
+                sheet[texel(x+44,y+21)+3]==0 && sheet[texel(x+21,y+44)+3]==0,"43px module icon");
         }
         int gold=texel(114,208);
         Assert(sheet[gold+2]>230 && sheet[gold+1]>165 && sheet[gold]<120,"yellow activation button");

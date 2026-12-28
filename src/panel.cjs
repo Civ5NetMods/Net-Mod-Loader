@@ -15,16 +15,16 @@ module.exports = function panel() {
     </Container>`;
   }
   const stateX=318;
-  const emblem=(id)=>`<Image ID="C5ML${id}" Anchor="L,C" Offset="6,0" Size="64,64" Texture="C5MLPanel.dds" TextureOffset="0,0" ConsumeMouse="0"/>`;
+  const emblem=(id)=>`<Image ID="C5ML${id}" Anchor="L,C" Offset="12,0" Size="43,43" Texture="C5MLPanel.dds" TextureOffset="0,0" ConsumeMouse="0"/>`;
   const activate=`<GridButton Style="SmallButton" Anchor="R,B" Offset="14,0" Size="228,32" StateOffsetIncrement="0,0" ID="C5MLActivate">
     <Image Anchor="C,C" Size="228,32" Texture="C5MLPanel.dds" TextureOffset="0,192" ConsumeMouse="0"/>
     <Label Anchor="C,C" ID="C5MLActivateLabel" Font="TwCenMT18" Color="46,28,5,255" String="" ConsumeMouse="0"/>
   </GridButton>`;
-  const divider='<Image Anchor="C,B" Offset="0,0" Texture="HorizontalTrim.dds" Size="926,2"/>';
+  const divider='<Image Anchor="C,B" Texture="HorizontalTrim.dds" Size="904,2" ConsumeMouse="0"/>';
   const lines=[
     '<Instance Name="C5MLModuleRow">',
     '<Box ID="C5MLRow" Size="904,68" Color="Black.0">',
-    emblem('Icon'),text('Name',80,8,226,20),text('Version',80,34,226,16),
+    emblem('Icon'),text('Name',68,8,238,20),text('Version',68,34,238,16),
     '<Box ID="C5MLCompat" Anchor="L,T" Offset="312,5" Size="268,26" Color="189,133,26,62" Hidden="1" ConsumeMouse="0"/>',
     text('State',stateX,8,258),text('ModStatus',stateX,32,258,16),
     button('ModNotes',662,18,96,'ModNotesLabel'),
@@ -32,7 +32,7 @@ module.exports = function panel() {
     toggle(),
     button('Remove',788,18,100,'RemoveLabel'),
     button('Restore',730,18,158,'RestoreLabel'),
-    '<Image Anchor="C,B" Texture="HorizontalTrim.dds" Size="904,2" ConsumeMouse="0"/>',
+    divider,
     '</Box>','</Instance>',
     '<Container ID="C5MLOverlay" Anchor="C,C" Size="Full,Full" Hidden="1">',
     '<Box Style="BGBlock"/>',
@@ -42,25 +42,24 @@ module.exports = function panel() {
     '<Box Style="MenuTopTreatment"/><Box Style="MenuBottomTreatment"/>',
     '<Image Anchor="C,T" Offset="0,44" Texture="HorizontalTrim.dds" Size="926,2"/>',
     '<Box Anchor="C,T" Size="926,34" Offset="0,46" Color="0,0,0,128">',
-    text('Heading',80,6,226),text('Current',stateX,6,258),text('After',586,6,302),
+    text('Heading',68,6,238),text('Current',stateX,6,258),text('After',586,6,302),
     '</Box>',
     '<Image Anchor="C,T" Offset="0,80" Texture="HorizontalTrim.dds" Size="926,2"/>'
   ];
-  // Keep the loader and actions fixed while the module list scrolls.
+  // The static first child scrolls with the module rows appended by Lua.
   lines.push(
-    '<Box ID="C5MLLoaderRow" Anchor="C,T" Offset="0,84" Size="926,68" Color="Black.0">',
-    emblem('LoaderIcon'),text('LoaderName',80,8,226,20),text('LoaderVersion',80,34,226,16),
+    '<ScrollPanel ID="C5MLScroll" Anchor="L,T" Offset="17,84" Size="904,408" Vertical="1" AutoScrollBar="1">',
+    '<ScrollBar Style="VertSlider" Length="372" Offset="0,18" Anchor="R,T" AnchorSide="O,I"/>',
+    '<UpButton Style="ScrollBarUp" Offset="0,0" Anchor="R,T" AnchorSide="O,I"/>',
+    '<DownButton Style="ScrollBarDown" Offset="0,0" Anchor="R,B" AnchorSide="O,I"/>',
+    '<Stack ID="C5MLList" Anchor="L,T" StackGrowth="Bottom" Padding="0">',
+    '<Box ID="C5MLLoaderRow" Size="904,68" Color="Black.0">',
+    emblem('LoaderIcon'),text('LoaderName',68,8,238,20),text('LoaderVersion',68,34,238,16),
     text('UpdateStatus',stateX,22,258),
     button('Update',586,18,196,'UpdateLabel'),
     button('RemoveLoader',788,18,100,'RemoveLoaderLabel'),
     button('RestoreLoader',730,18,158,'RestoreLoaderLabel'),
-    divider,'</Box>',
-    '<ScrollPanel ID="C5MLScroll" Anchor="L,T" Offset="17,152" Size="904,340" Vertical="1" AutoScrollBar="1">',
-    '<ScrollBar Style="VertSlider" Length="304" Offset="0,18" Anchor="R,T" AnchorSide="O,I"/>',
-    '<UpButton Style="ScrollBarUp" Offset="0,0" Anchor="R,T" AnchorSide="O,I"/>',
-    '<DownButton Style="ScrollBarDown" Offset="0,0" Anchor="R,B" AnchorSide="O,I"/>',
-    '<Stack ID="C5MLList" Anchor="L,T" StackGrowth="Bottom" Padding="0"/>',
-    '</ScrollPanel>',
+    divider,'</Box>','</Stack>','</ScrollPanel>',
     text('Footer',34,504,620,16),
     '<Image Anchor="C,B" Offset="0,110" Texture="HorizontalTrim.dds" Size="926,5"/>',
     '<Box Anchor="C,B" AnchorSide="I.I" Offset="0,54" Size="910,56" Color="255,255,255,0">',

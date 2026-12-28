@@ -72,7 +72,8 @@ local function bind()
         Controls.C5MLList:CalculateSize()
         Controls.C5MLList:ReprocessAnchoring()
         Controls.C5MLScroll:CalculateInternalSize()
-        Controls.C5MLScroll:SetScrollValue(#catalog>5 and value or 0)
+        -- Six visible rows include the loader, which is outside the module catalog.
+        Controls.C5MLScroll:SetScrollValue(#catalog+1>6 and value or 0)
     end
     local count=0
     local function render()
