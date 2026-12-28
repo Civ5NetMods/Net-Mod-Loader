@@ -4,6 +4,7 @@ local function bind()
     local labels = {
         incompatible=uiText.incompatible,
         hookConflict=uiText.hookConflict,
+        hookInvalid=uiText.hookInvalid,
         catalog=uiText.catalog,
         integrity=uiText.integrity,
         api=uiText.updateLoader,
@@ -151,6 +152,7 @@ local function bind()
     end
     local function setSwitch(spec,on)
         local e=entry(spec)
+        if e.pair then return conflicts.undo(e.pair) end
         if saveSwitch(spec,on) then
             if e.reopen then
                 if on==e.enabled then

@@ -35,6 +35,14 @@ local function exercise()
     assert(host("game",8) and a.g.pending and a.published)
     local stack={CalculateSize=noop,ReprocessAnchoring=noop}
     local rows={{Root={}},{Root={}}}
+    -- A saved preference may remain on even though native registration failed.
+    local addon=a.slot.items.TestAddon
+    for _,state in ipairs({"hookConflict","hookInvalid","integrity"}) do
+        addon.state=state
+        panel("refresh",stack,rows,function(j)return j end)
+        assert(not a.button,"inactive addon loaded in lobby: "..state)
+    end
+    addon.state="ready"
     for i=1,2 do
         panel("refresh",stack,rows,function(j)return j end)
         panel("slot",rows[1],1)

@@ -92,6 +92,7 @@ static int closeModule(Module *m){
     return FreeLibrary(m->dll);
 }
 #include "Shared.h"
+#include "Timing.h"
 void start(void){
     const C5MLHooks *second=bind(&b,&three,"B.dll");
     CHECK(c5mlAttach(&b.bindings,&b.life,second));
@@ -162,5 +163,6 @@ void start(void){
     savedWords(&step,buf,5,7);
     CHECK(observed==57 && table[4]==originalWords);
     sharedCases();
+    timing();
     ExitProcess(0);
 }

@@ -85,7 +85,12 @@ static void load(U k,void *data,int legacy){
     CHECK(m->dll);
     C5MLBindHooksV2Fn shared=GetProcAddress(m->dll,"C5MLBindHooksV2");
     C5MLBindHooksFn exclusive=GetProcAddress(m->dll,"C5MLBindHooks");
-    CHECK(exclusive && shared);
+    if(legacyOnly){
+        CHECK(!shared);
+        // A managed DLL with only Lua exports needs no native hook service.
+        if(!exclusive){CHECK(c5mlPublish(&m->life));return;}
+        legacy=1;
+    }else CHECK(exclusive && shared);
     if(legacy){
         C5MLHookService service={sizeof service,C5ML_HOOK_ABI,data,0};
         const C5MLHooks *h=exclusive(&service);
@@ -139,6 +144,7 @@ void start(void){
     for(U k=0;k<COUNT;k++){
         mods[k].life.state=C5ML_CLOSED;
         load(k,data,1);unload(mods+k);intact();
+        if(legacyOnly)continue;
         // Preoccupy every slot, forcing discovery through the loader resolver.
         C5MLHooksV2 watch={sizeof watch,C5ML_SHARED_ABI,expected[k],probes[k],0,rules[k],0};
         CHECK(c5mlAttachV2(&observer.bindings,&observer.life,&watch,"Observer"));

@@ -44,7 +44,11 @@ local function cmlDispatch(event,...)
         -- Always load the signed Session files, never an unsigned sibling.
         local shared=kind=="InGame" and entry and entry.Session and type(entry.module)=="table"
             and entry.module.C5MLSessionInGame==1
-        if entry and entry.enabled and (entry[kind] or shared) and entry.base and (entry.state=="ready" or kind=="Lobby") then
+        -- A saved preference is not a successful activation. Only a verified
+        -- legacy lobby may display its own DLL/network diagnostic UI.
+        local diagnostic=kind=="Lobby" and entry and not entry.reopen and not entry.locked
+            and (entry.state=="dll" or entry.state=="network")
+        if entry and entry.enabled and (entry[kind] or shared) and entry.base and (entry.state=="ready" or diagnostic) then
             local item=cmlChildren[entry]
             if item==nil and (kind=="Session" or (kind=="InGame" and event=="loaded") or
                 (kind=="Lobby" and event=="refresh" and Matchmaking.IsHost() and PreGame.IsInternetGame())) then

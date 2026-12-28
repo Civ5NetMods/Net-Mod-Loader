@@ -152,7 +152,7 @@ static int openInstance(VM *L){
                 releaseImage(s);
                 return 4;
             }
-            releaseImage(s);return failOpen(L,unsupported?"incompatible":"api");
+            releaseImage(s);return failOpen(L,unsupported?"incompatible":described?"hookInvalid":"api");
         }
     }
     int n=c5mlInitVM(&s->runtime,L,init,stopInstance);

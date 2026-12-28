@@ -136,6 +136,21 @@
             c.notice=uiText.saveFailed
             return false
         end
+        -- A scheduled replacement is a single choice. Reversing either row
+        -- must restore both preferences, including a startup conflict.
+        function c.undo(p)
+            if entry(p.owner)~=p.old or entry(p.spec)~=p.new then return false end
+            if not saveSwitch(p.spec,p.wasOn) or not saveSwitch(p.owner,true) then
+                saveSwitch(p.owner,false)
+                saveSwitch(p.spec,true)
+                return false
+            end
+            p.old.next,p.new.next,p.old.pair,p.new.pair=nil,nil,nil,nil
+            if p.wasOn then
+                p.new.enabled,p.new.state,p.new.hookOwner,p.new.blocked=true,"hookConflict",p.owner.id,p.groups
+            end
+            return true
+        end
         local function choose(useNew)
             local p=c.choice
             if not p then return end
@@ -155,6 +170,7 @@
                     old.next=false
                     clear(e)
                     e.next=true
+                    old.pair,e.pair=p,p
                 end
             elseif not close(p.owner) then
                 -- An in-flight callback can postpone unloading after the idle check.

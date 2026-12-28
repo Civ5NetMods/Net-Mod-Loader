@@ -7,6 +7,7 @@ local function localized(russian,english)
 end
 local uiText={
     hookConflict=localized("Конфликт модов","Mod conflict"),
+    hookInvalid=localized("Ошибка подключения мода","Mod binding failed"),
     hookChoose=localized("Какой мод оставить включённым?","Which mod should stay on?"),
     hookBlocked=localized("Не удалось включить %s. Сейчас работает %s.","Could not enable %s. %s is currently running."),
     hookFeature=localized("Недоступная функция","Unavailable feature"),

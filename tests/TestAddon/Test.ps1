@@ -20,16 +20,21 @@ local script=assert(io.open(test.base.."C5MLTestAddonLobby.lua","rb"))
 local code=script:read("*a");script:close()
 local function run(opt)
 '@).Replace('@LAB@',$lab)
-$body=$body.Replace('local t={ok=1,rejected=0,items={}}',@"
-local t={ok=1,rejected=0,items={},update=function(op)
-    assert(op==11)
+$record='t.items[1]=m'
+if(!$body.Contains('update=opt.query') -or $body.Split([string[]]@($record),[StringSplitOptions]::None).Length -ne 2){
+    throw 'Host Guard catalog fixture changed'
+}
+$body=$body.Replace($record,@"
+t.items[1]=m
+if opt.installed then t.items[2]=test end
+t.update=function(op)
+    if op~=11 then return nil end
     local list={}
     for _,v in ipairs(readCatalog().items) do if v.id=="HostGuard" then list[1]=v end end
     if opt.installed then list[2]=test end
     return {ok=1,rejected=0,items=list}
-end}
+end
 "@)
-$body=$body.Replace('if m.id=="HostGuard" and not opt.none then t.items[1]=m end','if m.id=="HostGuard" and not opt.none then t.items[1]=m; if opt.installed then t.items[2]=test end end')
 $body=$body.Replace('r.loads=r.loads+1',@'
 if symbol=="luaopen_Civ5TestAddon" then
     assert(file==test.base.."Civ5TestAddon.dll")

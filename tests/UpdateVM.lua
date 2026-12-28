@@ -222,13 +222,18 @@ local function run(ru,offline,mode,language)
             a.reopen=function() used=true;return api(),stopA end
             a.module,a.stop,a.enabled,a.state=api(),stopA,true,"ready"
             b.enabled,b.state=false,"off"
+            local bad=false
             b.reopen=function()
                 opens=opens+1
+                if bad then return nil,"hookInvalid" end
                 if used and not partial then return nil,"hookConflict","HostGuard",groups end
                 if fail then return nil,"api" end
                 return api(),function()return 1 end,used and groups or nil
             end
-            press("Toggle2")
+            bad=true;press("Toggle2")
+            assert(b.state=="hookInvalid" and not b.enabled and used and Controls.C5MLChoice.hidden~=false)
+            assert(Controls.C5MLState2.text==(ru and "Ошибка подключения мода" or "Mod binding failed"))
+            bad=false;press("Toggle2")
             assert(Controls.C5MLChoice.hidden==false and Controls.C5MLOn2.hidden and used)
             assert(Controls.C5MLChoiceBody.text:find("Host Guard",1,true))
             assert(Controls.C5MLChoiceBody.text:find(ru and groups[1].ru or groups[1].en,1,true))
@@ -246,6 +251,13 @@ local function run(ru,offline,mode,language)
             press("Undo")
             assert(used and not b.enabled and a.next==nil and b.next==nil)
             assert(prefs.Enabled_HostGuard=="1" and prefs.Enabled_Sample2=="0")
+            for _,row in ipairs({"Toggle1","Toggle2"}) do
+                press("Toggle2");press("Switch")
+                assert(a.next==false and b.next==true)
+                press(row)
+                assert(a.next==nil and b.next==nil,"half of a deferred conflict switch survived")
+                assert(prefs.Enabled_HostGuard=="1" and prefs.Enabled_Sample2=="0")
+            end
             idle=true;partial=true;press("Toggle2")
             assert(b.state=="ready" and b.blocked and Controls.C5MLState2.tip:find("Host Guard",1,true))
             assert(Controls.C5MLState2.text==(ru and "Работает частично" or "Partially supported"))
@@ -259,7 +271,10 @@ local function run(ru,offline,mode,language)
             b.enabled,b.state,b.blocked,b.hookOwner=true,"hookConflict",groups,"HostGuard"
             press("Close");press("Open")
             assert(not Controls.C5MLChoice.hidden and Controls.C5MLOn2.hidden)
-            press("ChoiceCancel");press("Toggle1")
+            press("ChoiceCancel")
+            idle=false;press("Toggle2");press("Switch");press("Undo")
+            assert(b.enabled and b.state=="hookConflict" and prefs.Enabled_Sample2=="1")
+            idle=true;press("Toggle1")
             assert(b.state=="ready" and b.enabled and not b.blocked)
             return
         end

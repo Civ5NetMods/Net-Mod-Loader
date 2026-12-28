@@ -1,7 +1,7 @@
 # Offline regression for signed, dual-ABI module archives. Pass an ordered map of ID to ZIP.
 param([Parameter(Mandatory)][string]$Game,
       [Parameter(Mandatory)][System.Collections.IDictionary]$Archives,
-      [string]$LLVM=$env:CIV5_LLVM)
+      [string]$LLVM=$env:CIV5_LLVM,[switch]$LegacyOnly)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot)
 . "$root\src\Sign.ps1"
@@ -38,7 +38,7 @@ try{
     $old['TEST_LUA']=$env:TEST_LUA
     $old['TEST_PROFILE']=$env:TEST_PROFILE
     $env:TEST_LUA=$lua
-    "static const char *names[]={$($names -join ',')};","static const W *files[]={$($vars -join ',')};" | Set-Content Modules.inc -Encoding ASCII
+    "enum {legacyOnly=$([int]$LegacyOnly.IsPresent)};","static const char *names[]={$($names -join ',')};","static const W *files[]={$($vars -join ',')};" | Set-Content Modules.inc -Encoding ASCII
     @('LIBRARY KERNEL32.dll','EXPORTS','ExitProcess@4','GetEnvironmentVariableW@12','LoadLibraryW@4','FreeLibrary@4',
       'GetProcAddress@8','CreateFileW@28','CreateFileMappingW@24','MapViewOfFileEx@24','VirtualProtect@16','UnmapViewOfFile@4','CloseHandle@4') | Set-Content Win.def -Encoding ASCII
     & "$LLVM\llvm-dlltool.exe" -m i386 -k -d Win.def -l Win.lib
@@ -51,7 +51,8 @@ try{
         $env:TEST_PROFILE="$game\$exe"
         & .\Modules.exe
         if($LASTEXITCODE){throw "$exe failed check at Modules.c line $LASTEXITCODE"}
-        "PASS $exe ABI 1, all slots shared via ABI 2, both orders, independent reload, restoration ($($Archives.Keys -join ', '))"
+        $mode=if($LegacyOnly){'legacy DLLs without ABI 2'}else{'ABI 1, all slots shared via ABI 2'}
+        "PASS $exe $mode, both orders, independent reload, restoration ($($Archives.Keys -join ', '))"
     }
 }finally{
     foreach($key in $old.Keys){[Environment]::SetEnvironmentVariable($key,$old[$key])}

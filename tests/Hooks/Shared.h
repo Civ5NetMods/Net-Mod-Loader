@@ -111,6 +111,17 @@ static void sharedCases(void){
     combo[2].original=original0;combo[2].handle=after;
     C5MLRule plan[]={{1,0,0,0},{3,0,0,0},{4,0,0,0}};
     C5MLHooksV2 choice={sizeof choice,2,3,combo,0,plan,granted};
+    // A bad descriptor cannot be fixed by turning off an unrelated mod.
+    combo[1].shape=C5ML_VOID_WORD;
+    CHECK(!c5mlAttachV2(&a.bindings,&a.life,&choice,"Test") && !a.bindings.conflict);
+    combo[1].shape=three.shape;
+    combo[1].original=original1;
+    CHECK(!c5mlAttachV2(&a.bindings,&a.life,&choice,"Test") && !a.bindings.conflict);
+    combo[1].original=three.original;
+    C5MLHook duplicate[]={combo[0],combo[0]};
+    C5MLRule duplicateRules[]={{3,0,0,0},{3,0,0,1}};
+    C5MLHooksV2 self={sizeof self,2,2,duplicate,0,duplicateRules,granted};
+    CHECK(!c5mlAttachV2(&a.bindings,&a.life,&self,"Test") && !a.bindings.conflict && !a.bindings.count);
     CHECK(!c5mlAttachV2(&a.bindings,&a.life,&choice,"Test") && a.bindings.conflict==names[3]);
     CHECK(a.bindings.blocked[0]==names[3]);
     CHECK(!a.bindings.count && table[0]==original1 && table[1]==saved3);

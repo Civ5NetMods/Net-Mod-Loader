@@ -26,6 +26,12 @@ If the tooltip says **Install and subscribe on Steam**, the loader checks your s
 
 While the loader is active, use **Multiplayer Mods** to manage Civ5NetMods multiplayer mods. For Workshop items the loader recognizes, its filter prevents the game from changing files in response to subscriptions or cancellations through the standard Mods menu.
 
+### When two mods require the same game function
+
+In builds with shared hooks, **Mod conflict** means the mod did not start. Its switch shows Off. Open the list or select the switch to choose which mod to keep. If the running mod is busy, you can schedule the change for the next launch. Toggling either switch before restarting cancels the entire change.
+
+Hover over **Partially supported** to see whether another mod is responsible and which features are affected, if named. If you turn the other mod off, keep the panel open. The loader retries when the remaining mod can safely reload. If the game version is incompatible, check for updates.
+
 ## When to exit the game
 
 The loader updates itself after you exit. If a mod is busy or can’t be replaced while the game is running, the loader queues its update or removal too.

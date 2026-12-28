@@ -199,15 +199,22 @@ static C5MLRoute *c5mlRouteFor(const C5MLHook *h,const C5MLRule *rule,C5MLBindin
             return r;
         }
         if(r->entry!=h->entry)continue;
+        // A conflicting claim must refer to the same verified game method.
+        // An invalid descriptor or a replaced slot cannot be fixed by unloading.
+        if(r->shape!=h->shape || r->original!=h->original)return 0;
         if(!r->topic.extent){
-            if(r->shape!=h->shape || r->original!=h->original)return 0;
             return c5mlValidTarget(h)?r:0;
         }
+#ifdef C5ML_VALID_BRIDGE
+        if(!C5ML_VALID_BRIDGE(h,r->bridge))return 0;
+#else
+        return 0;
+#endif
         for(unsigned j=0;j<r->topic.extent;j++){
             C5MLSubscription *s=r->topic.items[j];
             if(!s)continue;
             const C5MLLink *l=s->callbacks;
-            if(!rule || !l->rule.phase || r->shape!=h->shape || r->original!=h->original ||
+            if(!rule || !l->rule.phase ||
                (rule->writes&l->rule.writes) ||
                (rule->phase==C5ML_REPLACE && l->rule.phase==C5ML_REPLACE)){
                 b->conflict=l->owner;
@@ -215,11 +222,7 @@ static C5MLRoute *c5mlRouteFor(const C5MLHook *h,const C5MLRule *rule,C5MLBindin
                 return 0;
             }
         }
-#ifdef C5ML_VALID_BRIDGE
-        return C5ML_VALID_BRIDGE(h,r->bridge)?r:0;
-#else
-        return 0; // Test platforms without a shared-target validator.
-#endif
+        return r;
     }
     return 0;
 }
@@ -259,6 +262,8 @@ static int c5mlAttachLegacy(C5MLBindings *b,C5MLLifetime *life,const C5MLHooks *
     for(unsigned i=0;i<16;i++)b->blocked[i]=0;
     if(b->count || !set || set->size!=sizeof *set || set->abi!=C5ML_HOOK_ABI ||
        !set->items || !set->count || set->count>C5ML_MAX_HOOKS)return 0;
+    for(unsigned i=0;i<set->count;i++)
+        for(unsigned j=0;j<i;j++)if(set->items[i].entry==set->items[j].entry)return 0;
     for(unsigned i=0;i<set->count;i++){
         const C5MLHook *h=set->items+i;
         if(!c5mlRuleOK(h,0) || !c5mlAdd(b,life,h,0,owner)){
@@ -281,6 +286,7 @@ static inline int c5mlAttachV2(C5MLBindings *b,C5MLLifetime *life,const C5MLHook
     for(unsigned i=0;i<set->count;i++){
         const C5MLRule *p=set->rules+i;
         if(!c5mlRuleOK(set->items+i,p) || (p->group && !set->bound))return 0;
+        for(unsigned j=0;j<i;j++)if(set->items[i].entry==set->items[j].entry)return 0;
         requested|=1u<<p->group;
     }
     for(unsigned group=0;group<16;group++)if(requested&(1u<<group)){

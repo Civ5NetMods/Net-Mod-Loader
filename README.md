@@ -42,6 +42,8 @@ Net Mod Loader добавляет в главное меню Civilization V ра
 
 [Руководство по управлению модами и устранению неполадок](docs/GUIDE.ru.md)
 
+Для разработчиков — [сборка первого мода](docs/ADDONS.ru.md), [общие нативные подписки](docs/HOOKS.ru.md) и [совместимость](docs/COMPATIBILITY.ru.md).
+
 ## English
 
 Net Mod Loader adds **Multiplayer Mods** to the Civilization V main menu. From there, you can install and update multiplayer mods released by Civ5NetMods.
