@@ -14,8 +14,9 @@ module.exports = function panel() {
       ${text('ToggleLabel',0,33,66,16,'C,T')}
     </Container>`;
   }
-  const stateX=318, nameX=76, nameWidth=stateX-nameX-12;
-  const emblem=(id)=>`<Image ID="C5ML${id}" Anchor="L,C" Offset="12,0" Size="43,43" Texture="C5MLPanel.dds" TextureOffset="${id==='Icon'?64:0},0" ConsumeMouse="0"/>`;
+  const iconGap=21, iconSize=43;
+  const stateX=318, nameX=iconGap*2+iconSize, nameWidth=stateX-nameX-12;
+  const emblem=(id)=>`<Image ID="C5ML${id}" Anchor="L,C" Offset="${iconGap},0" Size="${iconSize},${iconSize}" Texture="C5MLPanel.dds" TextureOffset="${id==='Icon'?64:0},0" ConsumeMouse="0"/>`;
   const title=(prefix)=>`<Stack ID="C5ML${prefix}TitleStack" Anchor="L,C" Offset="${nameX},0" StackGrowth="Bottom" Padding="6">
     ${text(prefix+'Name',0,0,nameWidth,20)}
     ${text(prefix+'Version',0,0,nameWidth,16)}

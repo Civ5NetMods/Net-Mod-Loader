@@ -33,13 +33,13 @@ assert(template:find('ID="C5MLIcon"') and template:find('ID="C5MLOn"') and templ
 local scroll=assert(xml:match('<ScrollPanel ID="C5MLScroll".-</ScrollPanel>'))
 assert(scroll:find('Size="904,408"') and scroll:find('<Stack ID="C5MLList"[^>]*>%s*<Box ID="C5MLLoaderRow"'))
 assert(scroll:find('</Box>%s*</Stack>%s*</ScrollPanel>'))
-local centered='Anchor="L,C" Offset="12,0" Size="43,43"'
+local centered='Anchor="L,C" Offset="21,0" Size="43,43"'
 assert(row:find('ID="C5MLLoaderIcon" '..centered,1,true) and template:find('ID="C5MLIcon" '..centered,1,true))
 local function checkTitle(source,prefix)
     local stack=assert(source:match('<Stack ID="'..prefix..'TitleStack".-</Stack>'))
-    assert(stack:find('Anchor="L,C" Offset="76,0" StackGrowth="Bottom" Padding="6"',1,true))
+    assert(stack:find('Anchor="L,C" Offset="85,0" StackGrowth="Bottom" Padding="6"',1,true))
     for _,field in ipairs({"Name","Version"}) do
-        assert(stack:find('ID="'..prefix..field..'" Anchor="L,T" Offset="0,0" TruncateWidth="230"',1,true))
+        assert(stack:find('ID="'..prefix..field..'" Anchor="L,T" Offset="0,0" TruncateWidth="221"',1,true))
     end
 end
 checkTitle(row,"C5MLLoader")
