@@ -163,8 +163,12 @@
         restore:SetHide(not gone or s.job.installing==true)
         restore:SetDisabled(closing())
     end
-    local function versionLabel(version)
-        return version and version~="" and "v"..version or ""
+    local function centerTitle(stack,label,version)
+        local value=version and version~="" and "v"..version or ""
+        label:SetText(value)
+        label:SetHide(value=="")
+        stack:CalculateSize()
+        stack:ReprocessAnchoring()
     end
     renderUpdates=function()
         local count=0
@@ -213,7 +217,7 @@
             if s then
                 local spec=s.spec
                 local version=spec.offer and (s.job and s.job.version or s.version) or spec.releaseVersion
-                row.C5MLVersion:SetText(versionLabel(version))
+                centerTitle(row.C5MLTitleStack,row.C5MLVersion,version)
                 row.C5MLModNotes:SetHide(not spec.offer or s.job~=nil or not hasUpdate(s))
                 -- Rows are reused after catalog changes. Offers have the full width up to the right margin.
                 local update=row.C5MLModUpdate
@@ -523,7 +527,7 @@
         if change(s,s.job and 7 or 4) then render();advance() end
     end
     Controls.C5MLLoaderName:SetText(loader.name)
-    Controls.C5MLLoaderVersion:SetText(versionLabel(loader.version))
+    centerTitle(Controls.C5MLLoaderTitleStack,Controls.C5MLLoaderVersion,loader.version)
     Controls.C5MLCurrent:SetText(uiText.status)
     Controls.C5MLAfter:SetText(uiText.actions)
     Controls.C5MLActivateLabel:SetText(uiText.activate)

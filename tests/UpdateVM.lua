@@ -35,6 +35,15 @@ assert(scroll:find('Size="904,408"') and scroll:find('<Stack ID="C5MLList"[^>]*>
 assert(scroll:find('</Box>%s*</Stack>%s*</ScrollPanel>'))
 local centered='Anchor="L,C" Offset="12,0" Size="43,43"'
 assert(row:find('ID="C5MLLoaderIcon" '..centered,1,true) and template:find('ID="C5MLIcon" '..centered,1,true))
+local function checkTitle(source,prefix)
+    local stack=assert(source:match('<Stack ID="'..prefix..'TitleStack".-</Stack>'))
+    assert(stack:find('Anchor="L,C" Offset="76,0" StackGrowth="Bottom"',1,true))
+    for _,field in ipairs({"Name","Version"}) do
+        assert(stack:find('ID="'..prefix..field..'" Anchor="L,T" Offset="0,0" TruncateWidth="230"',1,true))
+    end
+end
+checkTitle(row,"C5MLLoader")
+checkTitle(template,"C5ML")
 assert(not xml:find('ID="C5MLNext"') and not xml:find('ID="C5MLPage"') and not xml:find('ID="C5MLPrev"'))
 assert(xml:find('ID="C5MLActivate">.-Texture="C5MLPanel.dds".-ID="C5MLActivateLabel"'))
 local function run(ru,offline,mode,language)
@@ -45,7 +54,7 @@ local function run(ru,offline,mode,language)
             SetColorByName=function(c,v)c.color=v end,
             GetScrollValue=function(c)return c.scroll or 0 end,
             SetScrollValue=function(c,v)assert(v>=0 and v<=1);c.scroll=v end,
-            CalculateInternalSize=function(c)c.scroll=0 end, ReprocessAnchoring=function()end,
+            CalculateInternalSize=function(c)c.scroll=0 end, ReprocessAnchoring=function(c)c.anchored=c.count~=nil end,
             CalculateSize=function(c)
                 c.count=0
                 for _,item in ipairs(c.items or {}) do
@@ -227,6 +236,7 @@ local function run(ru,offline,mode,language)
     assert(Controls.C5MLOpen.text==caption)
     assert(Controls.C5MLUpdateStatus.color==nil)
     local name=Controls.C5MLLoaderName.text
+    assert(Controls.C5MLLoaderTitleStack.anchored and Controls.C5MLLoaderVersion.hidden==false)
     assert(name=="Net Mod Loader" and Controls.C5MLLoaderVersion.text:match("^v%d+%.%d+%.%d+$") and not Controls.C5MLTitle.text:find("%d+%.%d+%.%d+"))
     assert(Controls.C5MLTitle.text==(ru and "Сетевые модификации от Civ5NetMods" or "Multiplayer Mods by Civ5NetMods"))
     if mode then
@@ -305,6 +315,7 @@ local function run(ru,offline,mode,language)
             return
         end
         if mode=="compatibility" then
+            assert(Controls.C5MLTitleStack2.anchored and Controls.C5MLVersion2.hidden==true)
             local one,two=Controls.C5MLState1,Controls.C5MLState2
             assert(queries==1 and one.color=="Gold_Medal" and not Controls.C5MLCompat1.hidden)
             assert(one.text==(ru and "Работает частично" or "Partially supported") and #one.tip>0)
@@ -632,6 +643,7 @@ local function run(ru,offline,mode,language)
             return
         end
         if mode=="current" then
+            assert(Controls.C5MLTitleStack1.anchored and Controls.C5MLVersion1.hidden==false)
             assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.0" and Controls.C5MLOpen.text==caption)
             return
         end
