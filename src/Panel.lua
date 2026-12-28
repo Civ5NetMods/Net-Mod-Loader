@@ -62,8 +62,21 @@ local function bind()
         end
         return false
     end
-    local icons={HostGuard=1,BanNations=2,NetSystemFixes=3,AntiCheat=4,HostTimer=5,
-        TurnAcceleration=6,LobbyStability=7,AntiCheatTester=8,LobbyDiagnostics=9,TestAddon=10}
+    local textures={}
+    local function showIcon(row,path)
+        local key=path or false
+        if textures[row]==key then return end
+        textures[row]=key
+        if path then
+            local ok,result=pcall(function() return row.C5MLIcon:SetTexture(path) end)
+            if ok and result~=false then
+                row.C5MLIcon:SetTextureOffsetVal(0,0)
+                return
+            end
+        end
+        row.C5MLIcon:SetTexture("C5MLPanel.dds")
+        row.C5MLIcon:SetTextureOffsetVal(64,0)
+    end
     local function position()
         local value=Controls.C5MLScroll:GetScrollValue()
         return value and value>=0 and value<=1 and value or 0
@@ -97,8 +110,7 @@ local function bind()
                 bindRow(i,row)
             end
             row.C5MLRow:SetHide(false)
-            local icon=icons[spec.id] or 11
-            row.C5MLIcon:SetTextureOffsetVal((icon%4)*64,math.floor(icon/4)*64)
+            showIcon(row,spec.icon)
             row.C5MLName:SetText(spec.name)
             row.C5MLName:SetToolTipString(spec.name)
             if not spec.offer then

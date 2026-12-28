@@ -125,7 +125,8 @@ static void retireInstance(U);
 static int managedProduct(const char *id);
 #endif
 // Optional display metadata only. The signed record still controls identity,
-// ordering and installation. Accept just the two numeric fields of our .modinfo.
+// ordering and installation. Icons are signed independently of these labels.
+#include "ModuleIcon.h"
 static int numericTag(U length,const char *tag,char *out,U components){
     U n=0,found=0;
     while(tag[n])n++;
@@ -150,7 +151,7 @@ static int numericTag(U length,const char *tag,char *out,U components){
     }
     return found;
 }
-static void displayRelease(VM *L,U version){
+static void displayRelease(VM *L,U version,Crypto *icons){
     W id[32];U n=0;
     while(n<31 && manifest[20+n]){id[n]=manifest[20+n];n++;}
     id[n]=0;
@@ -168,7 +169,10 @@ static void displayRelease(VM *L,U version){
         if((U)(revision[--i]-'0')!=version%10)return;
         version/=10;
     }
-    if(!version)str(L,"releaseVersion",release);
+    if(!version){
+        str(L,"releaseVersion",release);
+        if(icons)displayIcon(L,icons,n);
+    }
 }
 static int record(VM *L,Crypto *c,int listing){
     if(!signedRecord(c))return 0;
@@ -197,7 +201,7 @@ static int record(VM *L,Crypto *c,int listing){
     integer(L,"workshop",managedProduct((char*)manifest+20));
 #endif
     integer(L,"version",version);integer(L,"api",api);
-    displayRelease(L,version);
+    displayRelease(L,version,listing && !why?c:0);
 #if !defined(CML_UPDATES) && !defined(CML_TEST)
     if(flags&16)why="api";
 #endif
@@ -271,3 +275,8 @@ static int scanCatalog(VM *L,int listing){
 __declspec(dllexport) int luaopen_C5MLCatalog(VM *L){
     return scanCatalog(L,0);
 }
+#ifdef CML_TEST
+__declspec(dllexport) int luaopen_C5MLInventory(VM *L){
+    return scanCatalog(L,1);
+}
+#endif

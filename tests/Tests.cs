@@ -207,12 +207,13 @@ class Tests {
         Assert(sheet.Length==128+256*256*4 && BitConverter.ToUInt32(sheet,0)==0x20534444 &&
             BitConverter.ToInt32(sheet,12)==256 && BitConverter.ToInt32(sheet,16)==256,"panel DDS");
         Func<int,int,int> texel=(x,y)=>128+(256*y+x)*4;
-        for(int i=0;i<12;i++){
+        for(int i=0;i<2;i++){
             int x=i%4*64,y=i/4*64;
             Assert(sheet[texel(x,y)+3]==0 && sheet[texel(x+21,y+21)+3]==255 &&
                 sheet[texel(x+21,y+1)+3]>128 && sheet[texel(x+21,y+41)+3]>128 &&
                 sheet[texel(x+44,y+21)+3]==0 && sheet[texel(x+21,y+44)+3]==0,"43px module icon");
         }
+        for(int i=2;i<12;i++)Assert(sheet[texel(i%4*64+21,i/4*64+21)+3]==0,"no bundled addon icon");
         int gold=texel(114,208);
         Assert(sheet[gold+2]>230 && sheet[gold+1]>165 && sheet[gold]<120,"yellow activation button");
         Render(Screen(inspect(),"Close",false),Path.Combine(output,"en.png"));

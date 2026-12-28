@@ -26,6 +26,30 @@ function Open-ReleaseSigner([ValidateSet('Modules','Updates')]$Role){
  }finally{$key.Dispose()}
 }
 $ErrorActionPreference='Stop'
+# Optional display asset. Keep the existing record and archive format compatible
+# with earlier loaders. Only the 43x43 BGRA pixels are transported, never a path.
+function Add-ModuleIcon([xml]$Metadata,[string]$Path,[string]$Source,[switch]$Release){
+ if(!(Test-Path -LiteralPath $Source)){return}
+ $art=Get-Item -LiteralPath $Source
+ if($art.Length -ne 16512 -or ($art.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid 64x64 icon: $Source"}
+ $dds=[IO.File]::ReadAllBytes($Source)
+ if([Text.Encoding]::ASCII.GetString($dds,0,4) -cne 'DDS ' -or [BitConverter]::ToInt32($dds,12) -ne 64 -or
+    [BitConverter]::ToInt32($dds,16) -ne 64 -or [BitConverter]::ToInt32($dds,20) -ne 256 -or
+    [BitConverter]::ToString($dds,80,28) -cne '41-00-00-00-00-00-00-00-20-00-00-00-00-00-FF-00-00-FF-00-00-FF-00-00-00-00-00-00-FF'){throw "Expected BGRA8 DDS: $Source"}
+ $pixels=[byte[]]::new(43*43*4)
+ for($y=0;$y -lt 43;$y++){[Array]::Copy($dds,128+$y*256,$pixels,$y*172,172)}
+ $record=[IO.File]::ReadAllBytes("$Path\C5ML.module")
+ $tag='C5MLIcon1:'
+ $body=[byte[]]([Text.Encoding]::ASCII.GetBytes($tag)+$record[0..307]+$pixels)
+ $signer=if($Release){Open-ReleaseSigner Modules}else{Open-LabSigner}
+ try{
+   if($record.Length -ne 372 -or !$signer.VerifyData([byte[]]$record[0..307],[byte[]]$record[308..371])){throw 'Wrong icon signing channel'}
+   $sig=$signer.SignData($body)
+   if($sig.Length -ne 64 -or !$signer.VerifyData($body,$sig)){throw 'Invalid icon signature'}
+ }finally{$signer.Dispose()}
+ $text=$tag+[BitConverter]::ToString([byte[]]($sig+$pixels)).Replace('-','')
+ [void]$Metadata.DocumentElement.AppendChild($Metadata.CreateComment($text))
+}
 function Open-LabSigner {
  $name='Civ5ModLoader-local-test-v9'
  if(![Security.Cryptography.CngKey]::Exists($name)){

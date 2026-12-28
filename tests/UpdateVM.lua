@@ -61,6 +61,7 @@ local function run(ru,offline,mode,language)
                     if not item.C5MLRow.hidden then c.count=c.count+1 end
                 end
             end,
+            SetTexture=function(c,path)c.texture=path;return path~="invalid" end,
             SetTextureOffsetVal=function(c,x,y)c.u=x;c.v=y end,
             SetDisabled=function(c,v)c.disabled=v end,RegisterCallback=function(c,_,f)c.click=f end}
     end
@@ -391,9 +392,10 @@ local function run(ru,offline,mode,language)
         if mode=="workshop" then
             local earlier=slot.items.Sample6
             press("Close")
-            additions[1]={id="Late",name="Late",target=7,version=1,enabled=8,api=1,problem="integrity"}
+            additions[1]={id="Late",name="Late",target=7,version=1,enabled=8,api=1,problem="integrity",icon="Verified.dds"}
             press("Open");Controls.C5MLScroll:SetScrollValue(1)
             assert(Controls.C5MLToggle7.disabled and Controls.C5MLActivate.hidden)
+            assert(Controls.C5MLIcon7.u==64)
             assert(Controls.C5MLState7.color=="Red_Black")
             assert(Controls.C5MLState7.text==(ru and "Файлы модуля изменены" or "Module files changed"))
             press("Close")
@@ -401,6 +403,11 @@ local function run(ru,offline,mode,language)
             press("Open");tick();tick()
             assert(not Controls.C5MLActivate.hidden and Controls.C5MLList.count==7 and Controls.C5MLScroll.scroll==1)
             assert(activations==0 and #slot.order==7 and not Controls.C5MLOn7.hidden)
+            assert(Controls.C5MLIcon7.texture=="Verified.dds" and Controls.C5MLIcon7.u==0)
+            press("Close");additions[1].icon="invalid";press("Open")
+            assert(Controls.C5MLIcon7.texture=="C5MLPanel.dds" and Controls.C5MLIcon7.u==64)
+            press("Close");additions[1].icon=nil;press("Open")
+            assert(Controls.C5MLIcon7.u==64)
             press("Activate")
             assert(activations==1 and closed==0 and slot.items.Sample6==earlier)
             Controls.C5MLOverlay.hidden=true
@@ -650,7 +657,7 @@ local function run(ru,offline,mode,language)
         assert(mode=="offers" and Controls.C5MLOpen.text==caption.." (1)")
         assert(Controls.C5MLList.count==11 and Controls.C5MLToggle11.hidden)
         assert(Controls.C5MLIcon1.u==64 and Controls.C5MLIcon1.v==0)
-        assert(Controls.C5MLIcon11.u==192 and Controls.C5MLIcon11.v==128)
+        assert(Controls.C5MLIcon11.u==64 and Controls.C5MLIcon11.v==0)
         assert(Controls.C5MLState11.color=="Beige_Black_Alpha" and Controls.C5MLModStatus11.color=="Beige_Black_Alpha")
         assert(Controls.C5MLModUpdate11.x==764 and not Controls.C5MLModNotes11.hidden)
         Controls.C5MLScroll:SetScrollValue(1)

@@ -28,6 +28,7 @@ try{
         $row.SetAttribute('md5',(Get-FileHash -LiteralPath "$pkg\$name" -Algorithm MD5).Hash)
         [void]$doc.SelectSingleNode('/Mod/Files').AppendChild($row)
     }
+    Add-ModuleIcon -Metadata $doc -Path $pkg -Source "$PSScriptRoot\Icon.dds" -Release:$InstalledChannel
     [IO.File]::WriteAllText("$pkg\TestAddon.modinfo",$doc.OuterXml,[Text.UTF8Encoding]::new($false))
     if(@(Get-ChildItem -LiteralPath $pkg -Force).Count -ne 5){throw 'Unexpected files in test package'}
     if(!$InstalledChannel){& "$root\src\Compile.ps1" -CatalogDirectory $stage -LLVM $LLVM}

@@ -16,6 +16,7 @@ try{
  ('static unsigned char publicKey[]={'+($pk -join ',')+'};') |Set-Content Key.h -Encoding ASCII
  ('#define TEST_ROOT L"'+$work.Replace('\','\\')+'\\MODS"')|Add-Content Key.h -Encoding ASCII
  @('LIBRARY KERNEL32.dll','EXPORTS','FindFirstFileW@8','FindNextFileW@8','FindClose@4','GetLastError@0','GetFileAttributesW@4','GetShortPathNameW@12','CreateFileW@28','ReadFile@20','CloseHandle@4')|Set-Content Win.def -Encoding ASCII
+ @('CreateDirectoryW@8','WriteFile@20')|Add-Content Win.def -Encoding ASCII
  @('LIBRARY bcrypt.dll','EXPORTS','BCryptOpenAlgorithmProvider@16','BCryptCreateHash@28','BCryptHashData@16','BCryptFinishHash@16','BCryptDestroyHash@4','BCryptCloseAlgorithmProvider@8','BCryptImportKeyPair@28','BCryptVerifySignature@28','BCryptDestroyKey@4')|Set-Content Hash.def -Encoding ASCII
  @('LIBRARY SHELL32.dll','EXPORTS','SHGetFolderPathW@20')|Set-Content Shell.def -Encoding ASCII
  @('LIBRARY lua51_Win32.dll','EXPORTS','lua_createtable','lua_pushinteger','lua_pushstring','lua_rawset','lua_rawseti')|Set-Content Lua.def -Encoding ASCII

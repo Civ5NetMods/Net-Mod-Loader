@@ -327,7 +327,7 @@
         local specs={}
         for _,k in ipairs(list) do
             local m=byId[k]
-            specs[#specs+1]={id=m.id,name=m.name,version=m.version,releaseVersion=m.releaseVersion,default=m.enabled~=0,problem=m.problem,target=m.target,workshop=m.workshop==1}
+            specs[#specs+1]={id=m.id,name=m.name,version=m.version,releaseVersion=m.releaseVersion,default=m.enabled~=0,problem=m.problem,target=m.target,workshop=m.workshop==1,icon=not m.problem and m.icon or nil}
         end
         return specs,found.rejected
     end
@@ -352,6 +352,7 @@
         for i=#installed,1,-1 do
             local old=installed[i]
             local current=seen[old.id]
+            old.icon=current and current.version==old.version and current.icon or nil
             if current then
                 old.workshop=current.workshop
                 if current.version==old.version and current.releaseVersion then old.releaseVersion=current.releaseVersion end
