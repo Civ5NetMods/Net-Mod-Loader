@@ -16,7 +16,7 @@ module.exports = function panel() {
   }
   const stateX=318, nameX=76, nameWidth=stateX-nameX-12;
   const emblem=(id)=>`<Image ID="C5ML${id}" Anchor="L,C" Offset="12,0" Size="43,43" Texture="C5MLPanel.dds" TextureOffset="${id==='Icon'?64:0},0" ConsumeMouse="0"/>`;
-  const title=(prefix)=>`<Stack ID="C5ML${prefix}TitleStack" Anchor="L,C" Offset="${nameX},0" StackGrowth="Bottom" Padding="1">
+  const title=(prefix)=>`<Stack ID="C5ML${prefix}TitleStack" Anchor="L,C" Offset="${nameX},0" StackGrowth="Bottom" Padding="6">
     ${text(prefix+'Name',0,0,nameWidth,20)}
     ${text(prefix+'Version',0,0,nameWidth,16)}
   </Stack>`;
