@@ -8,7 +8,9 @@ Net Mod Loader добавляет в главное меню Civilization V ра
 
 Совместимость со сторонними модами не проверялась.
 
-Для работы нужны Windows и дополнение Brave New World. Сетевые моды устанавливаются отдельно.
+Требуются Windows и Steam-версия Civilization V с Brave New World. Сетевые моды устанавливаются отдельно.
+
+Используйте оригинальный файл игры `CvGameCore_Expansion2.dll`. Если другой мод изменил или заменил этот файл, некоторые сетевые моды могут работать некорректно.
 
 ### Установка
 
@@ -23,7 +25,7 @@ Net Mod Loader добавляет в главное меню Civilization V ра
 5. Запустите из этой папки `NetModLoaderSetup.exe`. Проверьте путь к игре, нажмите **«Установить»**, затем **«Завершить»**.
 6. Снова запустите игру. В главном меню появится пункт **«Сетевые модификации»**.
 
-После перезапуска загрузчик и установленные сетевые моды Civ5NetMods исчезнут из раздела **«Модификации»**. Это нормально. Управлять ими теперь можно в разделе **«Сетевые модификации»**.
+После перезапуска Net Mod Loader и установленные сетевые моды Civ5NetMods исчезнут из раздела **«Модификации»**. Это нормально. Управлять ими теперь можно в разделе **«Сетевые модификации»**.
 
 #### Через GitHub
 
@@ -36,7 +38,7 @@ Net Mod Loader добавляет в главное меню Civilization V ра
 
 - Установка, включение, отключение и удаление сетевых модов.
 - Просмотр состояния каждого мода и количества доступных обновлений.
-- Обновление модов и самого загрузчика из игры.
+- Обновление модов и самого Net Mod Loader из игры.
 - Активация нескольких модов за один раз без перезапуска игры.
 - Применение отложенных изменений при выходе из игры.
 
@@ -52,7 +54,9 @@ Civilization V doesn’t support mods in multiplayer by default. Net Mod Loader 
 
 Compatibility with third-party mods hasn’t been tested.
 
-Requires Windows and the Brave New World expansion. Multiplayer mods are installed separately.
+You'll need Windows and the Steam version of Civilization V with the Brave New World expansion. Multiplayer mods are installed separately.
+
+Use the original `CvGameCore_Expansion2.dll` file that comes with the game. If another mod has changed or replaced this file, some multiplayer mods may not work correctly.
 
 ### Installation
 
@@ -67,7 +71,7 @@ Requires Windows and the Brave New World expansion. Multiplayer mods are install
 5. Run `NetModLoaderSetup.exe` from that folder. Check the game folder, click **Install**, then **Finish**.
 6. Start the game again. You’ll see **Multiplayer Mods** in the main menu.
 
-After you restart the game, the loader and installed Civ5NetMods multiplayer mods will disappear from **Mods**. This is normal. You can now manage them under **Multiplayer Mods**.
+After you restart the game, Net Mod Loader and installed Civ5NetMods multiplayer mods will disappear from **Mods**. This is normal. You can now manage them under **Multiplayer Mods**.
 
 #### GitHub
 
@@ -80,8 +84,10 @@ After you restart the game, the loader and installed Civ5NetMods multiplayer mod
 
 - Install, enable, disable and remove multiplayer mods.
 - Check each mod’s status and see how many updates are available.
-- Update mods and the loader from within the game.
+- Update mods and Net Mod Loader from within the game.
 - Activate several mods at once without restarting the game.
 - Apply queued changes when you exit the game.
 
 [Guide to managing mods and troubleshooting](docs/GUIDE.en.md)
+
+Developer guides in Russian cover [building your first mod](docs/ADDONS.ru.md), [sharing native hooks](docs/HOOKS.ru.md) and [compatibility](docs/COMPATIBILITY.ru.md).
