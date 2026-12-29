@@ -24,6 +24,17 @@ public sealed class ReleaseInfo {
     public string releaseVersion {get;set;}
     public string DisplayVersion(){return releaseVersion??version;}
     public string sha256 {get;set;}
+    public string iconSha256 {get;set;}
+    internal SignedRecord signedRow;
+    public const int IconSize=128+64*64*4;
+    // Same single-level 64x64 BGRA texture as the native installed-module cache.
+    public static bool IconFormat(byte[] dds){
+        if(dds==null || dds.Length!=IconSize)return false;
+        uint[] header={0x20534444,124,0x100f,64,64,256,0,0,0,0,0,0,0,0,0,0,0,0,0,
+            32,0x41,0,32,0xff0000,0xff00,0xff,0xff000000,0x1000,0,0,0,0};
+        for(int i=0;i<header.Length;i++)if(BitConverter.ToUInt32(dds,4*i)!=header[i])return false;
+        return true;
+    }
     public string notes {get;set;}
     public string notesRu {get;set;}
     public int size {get;set;}
@@ -32,6 +43,8 @@ public sealed class ReleaseInfo {
         var x=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=3}.Deserialize<ReleaseInfo>(new UTF8Encoding(false,true).GetString(body));
         if(x==null || x.product!=(module??"NetModLoader"))throw new InvalidDataException();
         x.Publication();
+        if(x.iconSha256!=null && (module==null || !Regex.IsMatch(x.iconSha256,@"\A[A-F0-9]{64}\z")))
+            throw new InvalidDataException("Invalid icon digest");
         int number;
         if(module==null ? !Regex.IsMatch(x.version??"", @"\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}\z")
             : !Int32.TryParse(x.version,out number) || number<1 || number.ToString()!=x.version)throw new InvalidDataException();
@@ -114,6 +127,7 @@ public static class VersionCatalog {
                 id=data.product;
             }
             var info=ReleaseInfo.Verify(row.Bytes(),row.Signature(),i==0?updates:modules,id);
+            info.signedRow=row;
             Require(!entries.ContainsKey(info.product));
             entries.Add(info.product,info);
         }

@@ -47,7 +47,7 @@ static int iconVerify(Crypto *c,B *digest){
     BCryptDestroyHash(h);
     return ok;
 }
-static int iconCache(Crypto *c,const B *digest){
+static int iconCache(Crypto *c,const B *digest,int remote){
     static const W digits[]=L"0123456789abcdef";
     W name[65];
     for(U i=0;i<32;i++){
@@ -60,11 +60,15 @@ static int iconCache(Crypto *c,const B *digest){
     W local[260];
     if(SHGetFolderPathW(0,0x1c,0,0,local)!=0 || !concat(iconDir,local,L"\\Civ5NetModIcons",L""))return 0;
 #endif
-    if(!CreateDirectoryW(iconDir,0) && GetLastError()!=183)return 0;
+    if(remote){
+        if((GetFileAttributesW(iconDir)&0x410)!=0x10 ||
+           !concat(full,iconDir,L"\\Catalog",L"") || !concat(iconDir,full,L"",L""))return 0;
+    }else if(!CreateDirectoryW(iconDir,0) && GetLastError()!=183)return 0;
     if((GetFileAttributesW(iconDir)&0x410)!=0x10 || !concat(full,iconDir,L"\\",name) ||
        !concat(iconPath,full,L".dds",L""))return 0;
     Handle h=file(iconPath);
     if(h==BAD){
+        if(remote)return 0;
         // CREATE_NEW, no overwrite even if the existing path is untrusted.
         h=CreateFileW(iconPath,0x40000000u,0,0,1,0x00200000,0);
         if(h==BAD)return 0;
@@ -79,13 +83,15 @@ static int iconCache(Crypto *c,const B *digest){
     CloseHandle(h);
     return valid;
 }
-static void displayIcon(VM *L,Crypto *c,U length){
-    B digest[32];
-    if(!iconRead(length) || !iconVerify(c,digest) || !iconCache(c,digest))return;
+static void displayIconPath(VM *L){
     // Called after the display fields have been read. The listing never exposes base.
     if(!narrow(iconPath)){
         U n=GetShortPathNameW(iconPath,shortpath,LIMIT);
         if(!n || n>=LIMIT || !narrow(shortpath))return;
     }
     str(L,"icon",ascii);
+}
+static void displayIcon(VM *L,Crypto *c,U length){
+    B digest[32];
+    if(iconRead(length) && iconVerify(c,digest) && iconCache(c,digest,0))displayIconPath(L);
 }

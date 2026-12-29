@@ -46,6 +46,86 @@ static class UpdateTests {
     static string Md5(byte[] data){
         using(var md5=MD5.Create())return BitConverter.ToString(md5.ComputeHash(data)).Replace("-","");
     }
+    static void Icons(string root,ECDsaCng key,ECDsaCng modules,SignedRecord loader,string pub,string pin){
+        byte[] art=new byte[ReleaseInfo.IconSize];
+        uint[] header={0x20534444,124,0x100f,64,64,256,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0x41,0,32,0xff0000,0xff00,0xff,0xff000000,0x1000};
+        Buffer.BlockCopy(header,0,art,0,header.Length*4);
+        string first=Engine.Sha(art);
+        var json=new JavaScriptSerializer();
+        Func<string,string,SignedRecord> sign=(id,hash)=>{
+            var info=new ReleaseInfo{product=id,version="1",releaseVersion="2.1.0",size=5,
+                sha256=first,notes="Test",notesRu="Test",iconSha256=hash};
+            string text=json.Serialize(info);
+            if(id=="LegacyMod")text=text.Replace("\"iconSha256\":null,","");
+            var raw=Encoding.UTF8.GetBytes(text);
+            return new SignedRecord(raw,modules.SignData(raw));
+        };
+        Func<string,byte[]> catalog=hash=>VersionCatalog.Sign(new[]{loader,sign("SampleMod",hash),
+            sign("LegacyMod",null),sign("NoIcon",null)},key);
+        Reject<InvalidDataException>(()=>VersionCatalog.Verify(catalog("../icon"),pub,pin));
+        byte[] current=catalog(first),response=art;
+        int requests=0;
+        string requested=null;
+        var feed=new ReleaseFeed(Path.Combine(root,"IconTest"),"Test/Loader",pub,pin,delegate(string url,int max,Action<int> progress){
+            if(url.EndsWith("/versions.json"))return current;
+            requested=url;requests++;
+            if(response==null)throw new IOException();
+            return response;
+        });
+        var icons=new OfferIcons(feed,pin);
+        using(var map=MemoryMappedFile.CreateNew(null,Worker.Header+Worker.Stride*6))
+        using(var view=map.CreateViewAccessor()){
+            int offer=Worker.Header+3*Worker.Stride;
+            Action check=()=>{
+                view.Write(4140,1);
+                Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1,"icon catalog");
+            };
+            Func<int> download=()=>{
+                view.Write(4140,view.ReadInt32(4232));
+                return icons.Download(view);
+            };
+            check();
+            Check(requests==0 && view.ReadInt32(4232)==1 && view.ReadByte(offer+4140)==0,"only missing icon scheduled");
+            Check(download()==1 && requests==1 && requested=="https://raw.githubusercontent.com/Test/Sample-Mod/v2.1.0/src/Icon.dds","release asset URL");
+            check();
+            Check(view.ReadInt32(4232)==0 && view.ReadByte(offer+4140)==1 && requests==1,"cache hit");
+            File.WriteAllText(icons.Texture(first),"invalid");
+            check();
+            Check(view.ReadInt32(4232)==1 && download()==1 && requests==2,"repair corrupt cache");
+            byte[] updated=(byte[])art.Clone();updated[128]=3;
+            string second=Engine.Sha(updated);
+            current=catalog(second);response=null;
+            check();
+            Check(download()==2 && requests==3,"offline icon");
+            check();
+            Check(view.ReadInt32(4232)==0 && view.ReadByte(offer+4140)==1 && File.Exists(icons.Texture(first)),"fallback and cooldown");
+            string retry=Path.Combine(Path.GetDirectoryName(icons.Texture(second)),second+".retry");
+            File.SetLastWriteTimeUtc(retry,DateTime.UtcNow.AddHours(-1));
+            response=art;
+            check();
+            Check(download()==2 && !File.Exists(icons.Texture(second)),"wrong bytes rejected");
+            File.SetLastWriteTimeUtc(retry,DateTime.UtcNow.AddHours(-1));
+            response=updated;
+            check();
+            Check(download()==1 && requests==5,"icon change");
+            check();
+            Check(!File.Exists(icons.Texture(first)) && File.Exists(icons.Texture(second)),"unused icon pruned");
+            current=VersionCatalog.Sign(new[]{loader,sign("SampleMod",null),sign("SecondMod",second)},key);
+            check();
+            Check(view.ReadInt32(4232)==0 && File.Exists(icons.Texture(second)),"shared icon preserved");
+            current=catalog(null);check();
+            Check(!File.Exists(icons.Texture(second)) && view.ReadInt32(4232)==0 && requests==5,"null and legacy never fetch");
+            response=new byte[ReleaseInfo.IconSize];current=catalog(Engine.Sha(response));check();
+            Check(download()==2 && !File.Exists(icons.Texture(Engine.Sha(response))),"signed hash with invalid DDS header");
+            view.Write(4140,2);
+            byte[] name=Encoding.ASCII.GetBytes("SampleMod".PadRight(32,'\0'));
+            view.WriteArray(Worker.Header+Worker.Stride+4100,name,0,32);
+            view.Write(Worker.Header+Worker.Stride+4132,1);
+            current=catalog(first);
+            Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1 && view.ReadInt32(4232)==0,"installed mod does not download an icon");
+        }
+        Console.WriteLine("PASS signed offer icons, cache and retry, update, shared fallback, null, legacy, malformed image, installed modules");
+    }
     public static void Run(string root,string game,string other,string docs,string backups,string output){
         var selfPath=typeof(UpdateTests).Assembly.Location;
         foreach(int result in new[]{0,1}){
@@ -106,6 +186,7 @@ static class UpdateTests {
             using(var modules=new ECDsaCng(256)){
                 modules.HashAlgorithm=CngAlgorithm.Sha256;
                 pin=Convert.ToBase64String(modules.Key.Export(CngKeyBlobFormat.EccPublicBlob));
+                Icons(root,key,modules,loader,pub,pin);
                 var mod=new ReleaseInfo{product="HostGuard",version="2",size=5,sha256=Engine.Sha(exe),notes="Host",notesRu="Тест"};
                 var raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(mod));
                 var host=new SignedRecord(raw,modules.SignData(raw));

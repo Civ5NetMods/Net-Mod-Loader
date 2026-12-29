@@ -1,7 +1,7 @@
 // Installed targets come from signed records. Offers come from the verified release feed. Lua passes a
 // numeric handle, never a path, URL, command line or installation directory.
 typedef struct {char id[32],version[16]; U installed,state,present,pending,subscribe; char chosen[16],digest[64];} Target;
-enum {HEADER=8192, STRIDE=4160, MAX_TARGETS=129};
+enum {HEADER=8192, STRIDE=4176, MAX_TARGETS=129};
 static Target targets[MAX_TARGETS*2-1];
 enum {SLOTS=MAX_TARGETS*2-1, JOB_SIZE=120};
 static U targetCount,active,batchTargets[MAX_TARGETS];
@@ -59,6 +59,9 @@ SYS CreateProcessW(const W*,W*,Handle,Handle,int,U,Handle,const W*,void*,void*);
 SYS GetExitCodeProcess(Handle,U*);
 extern B __ImageBase;
 static Handle process,mapping;
+static Handle iconProcess,iconMap;
+static B *iconRequest;
+static int iconRepeat;
 static B *view,*exitView;
 static Handle exitMap;
 static void storeNumber(B *dst,U n){
@@ -103,7 +106,7 @@ static int launch(U op){
     }
     W id[12],name[LIMIT/2];U i=0;
     decimal(id,GetCurrentProcessId());
-    const W *prefix=op==8?L"Local\\C5ML.Queue.":L"Local\\C5ML.Update.";
+    const W *prefix=op==8?L"Local\\C5ML.Queue.":op==7?L"Local\\C5ML.Icons.":L"Local\\C5ML.Update.";
     for(;prefix[i];i++)name[i]=prefix[i];
     for(U j=0;id[j];j++)name[i++]=id[j];
     name[i]=0;
@@ -129,6 +132,12 @@ static int launch(U op){
     }
     if(ok){
         if(op==8)writeQueue(view);
+        else if(op==7){
+            U count=num(iconRequest+4232);
+            storeNumber(view+4140,count);
+            for(i=0;i<count*32;i++)view[i]=iconRequest[i];
+            for(i=0;i<64;i++)view[4152+i]=catalogDigest[i];
+        }
         else if(op<=2){
             // Keep Lua handles stable. Omit retired revisions from release checks.
             U count=0;
@@ -163,6 +172,32 @@ static int launch(U op){
     CloseHandle(f);
     if(!ok)releaseMap();
     return ok;
+}
+// The icon worker has no access to the install queue and never occupies its slot.
+static void startIcons(void){
+    U count=num(view+4232);
+    if(!count || count>=MAX_TARGETS)return;
+    if(iconProcess){iconRepeat=1;return;}
+    Handle oldProcess=process,oldMap=mapping;
+    U oldOp=operation;
+    iconRequest=view;
+    process=mapping=0;view=0;
+    if(launch(7)){
+        iconProcess=process;iconMap=mapping;
+        UnmapViewOfFile(view);
+    }
+    process=oldProcess;mapping=oldMap;operation=oldOp;
+    view=iconRequest;iconRequest=0;
+}
+static int pollIcons(void){
+    U code=5;
+    if(!iconProcess)return 2;
+    if(GetExitCodeProcess(iconProcess,&code) && code==259)return 0;
+    CloseHandle(iconProcess);CloseHandle(iconMap);
+    iconProcess=iconMap=0;
+    int refresh=code==1 || iconRepeat;
+    iconRepeat=0;
+    return refresh?1:2;
 }
 // The exit handoff uses a separate mapping even during a download.
 // Commit only once the worker has opened the game process and read the complete queue.
@@ -202,10 +237,12 @@ static void pushBatch(VM *L){
     // Keep the previous handles and pinned digest usable after a failed refresh.
     if(result!=1)return;
     integer(L,"cached",num(view+4224));
-    lua_pushstring(L,"items");lua_createtable(L,targetCount,1);
     U offerCount=num(view+4144);
     refreshPublications();
     for(U i=0;i<64;i++)catalogDigest[i]=view[4152+i];
+    startIcons();
+    if(iconProcess)integer(L,"icons",1);
+    lua_pushstring(L,"items");lua_createtable(L,targetCount,1);
     for(U t=MAX_TARGETS;t<SLOTS;t++)targets[t].present=0;
     if(offerCount>=MAX_TARGETS)offerCount=0;
     // A local rescan may have registered more targets since this worker started.
@@ -236,6 +273,13 @@ static void pushBatch(VM *L){
         if(t>=MAX_TARGETS){
             copyField(targets[t].id,32,offset+4100);
             str(L,"id",targets[t].id);
+            if(view[offset+4140]){
+                Crypto c={0,0};
+                if(BCryptOpenAlgorithmProvider(&c.hash,shaName,0,0)>=0){
+                    if(iconCache(&c,view+offset+4141,1))displayIconPath(L);
+                    BCryptCloseAlgorithmProvider(c.hash,0);
+                }
+            }
         }
         if(t)integer(L,"workshop",managedProduct(targets[t].id));
         if(state==1||state==2||state==3){
@@ -308,6 +352,7 @@ static U restoreOffer(U retired){
 static int update(VM *L){
     U op=(U)lua_tointeger(L,1),t=(U)lua_tointeger(L,2),code=5,workshop=0,offer=0;
     if(op==11&&!t)return scanCatalog(L,1);
+    if(op==17&&!t){lua_pushinteger(L,pollIcons());return 1;}
 #ifdef CML_MANAGED
     if(op==15)return controller(L,t);
 #endif

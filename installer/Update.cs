@@ -362,7 +362,7 @@ static partial class Worker {
     }
     // A check appends up to 128 signed offers after the installed targets.
     // The input count stays unchanged. Offset 4144 holds the number of offers.
-    internal const int Header=8192,Stride=4160,MaxTargets=129;
+    internal const int Header=8192,Stride=4176,MaxTargets=129;
     static string ReadId(MemoryMappedViewAccessor view,int offset){
         var bytes=new byte[32];view.ReadArray(offset+4100,bytes,0,32);
         return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
@@ -393,10 +393,12 @@ static partial class Worker {
         foreach(var info in entries.Values.OrderBy(x=>x.product,StringComparer.Ordinal)){
             if(local.Contains(info.product))continue;
             int offset=Header+total++*Stride;
-            Put(view,offset+4100,info.product);
+            Put(view,offset+4100,info.product.PadRight(31,'\0'));
             view.Write(offset+4132,0);
         }
         view.Write(4144,total-count);
+        var icons=new OfferIcons(feed,pin);
+        int missing=0;
         for(int i=0;i<total;i++){
             int offset=Header+i*Stride;
             string id=ReadId(view,offset);
@@ -412,9 +414,19 @@ static partial class Worker {
             // release for reinstall, without relabeling the installed build.
             bool ahead=installed>0 && state==1 && Int32.Parse(entries[id].version)<installed;
             if(ahead)Show(view,offset,entries[id]);
+            if(i>=count){
+                bool fetch;
+                OfferIcons.Put(view,offset,icons.Resolve(entries[id],out fetch));
+                if(fetch){
+                    // Batch operations reserve the first 4 KiB for 128 fixed-width IDs.
+                    Put(view,missing++*32,id.PadRight(31,'\0'));
+                }
+            }
             view.Write(offset+4136,ahead?1:0);
             view.Write(offset+4096,state);
         }
+        view.Write(4232,missing);
+        icons.Prune(entries.Values);
         return 1;
     }
     // Live operations never launch an installer. Recheck disk state and ownership
@@ -459,11 +471,12 @@ static partial class Worker {
             if(args.Length!=2)return 5;
             int pid=Int32.Parse(args[0]), op=Int32.Parse(args[1]);
             if(op==8)return Receive(pid,null);
-            if(op<1||op>6)return 5;
-            using(var map=MemoryMappedFile.OpenExisting(@"Local\C5ML.Update."+pid))
+            if(op<1||op>7)return 5;
+            using(var map=MemoryMappedFile.OpenExisting((op==7?@"Local\C5ML.Icons.":@"Local\C5ML.Update.")+pid))
             using(var view=map.CreateViewAccessor()){
                 if(op!=6 && String.IsNullOrEmpty(Channel.Repo))return 6;
                 var feed=op==6?null:LocalFeed();
+                if(op==7)return new OfferIcons(feed,Channel.Modules).Download(view);
                 if(op<=2)return CheckAll(view,feed,op,Channel.Version,Channel.Modules);
                 string id=ReadId(view,0);
                 int installed=view.ReadInt32(4132);

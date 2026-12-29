@@ -77,6 +77,12 @@ function Open-ReleaseSigner($Role){
    }
   }finally{$zip.Dispose()}
   $aboutFile=Join-Path $parent "About.json"
+  if($Id -eq 'HostGuard' -and $Version -eq 1){
+   $dds=[byte[]]::new(16512)
+   $header=[int[]]@(0x20534444,124,0x100f,64,64,256,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0x41,0,32,0xff0000,0xff00,0xff,0xff000000,0x1000)
+   [Buffer]::BlockCopy($header,0,$dds,0,$header.Length*4)
+   [IO.File]::WriteAllBytes("$parent\Icon.dds",$dds)
+  }
   [IO.File]::WriteAllText($aboutFile,(@{en="About $Id";ru="RU $Id"}|ConvertTo-Json))
   $options=@{}
   if($Publication){$options.WorkshopId=$Publication}
@@ -84,10 +90,13 @@ function Open-ReleaseSigner($Role){
  }
  $first=New-TestModule HostGuard 1 'return 1'
  $all=Read-TestCatalog
+ $icon=(Get-FileHash (Join-Path $first '..\..\..\Icon.dds')).Hash
+ if($all['HostGuard'].iconSha256 -cne $icon){throw 'Missing signed icon digest'}
  if($all.Count -ne 2 -or $all['HostGuard'].version -ne '1' -or $all['HostGuard'].releaseVersion -ne '1.0.0' -or (Split-Path $first -Leaf) -ne 'v1.0.0'){throw 'Missing automatic module entry'}
  if($all['HostGuard'].notes -cne 'About HostGuard' -or $all['HostGuard'].notesRu -cne 'RU HostGuard'){throw 'Missing localized mod descriptions'}
  $other=New-TestModule OtherMod 1 'return true' '8589934634'
  $second=New-TestModule HostGuard 2 'return 2'
+ if([IO.File]::ReadAllText("$second\module.json") -notmatch '"iconSha256":null'){throw 'Missing explicit no-icon marker'}
  $null=& "$test\installer\StageCatalog.ps1" -Loader $folder -SigningKey $ec.Key
  $all=Read-TestCatalog
  if($all['HostGuard'].notes -cne 'About HostGuard' -or $all['OtherMod'].notesRu -cne 'RU OtherMod'){throw 'Mod descriptions changed across releases'}

@@ -66,6 +66,8 @@
                 end
                 if q.inventory then q.inventory[id]=nil end
                 if reply.offer then
+                    -- Resolve the restored offer's icon from the pinned catalog.
+                    q.rescan=true
                     local offer={id=id,name=spec.name,offer=true,target=reply.offer,workshop=reply.listed==1}
                     q.offers[id]=offer
                     init(offer)

@@ -27,6 +27,15 @@ try{
  try{$hash=[BitConverter]::ToString($sha.ComputeHash($zip)).Replace('-','')}finally{$sha.Dispose()}
  # Existing clients read the About text from the signed notes fields.
  $meta=[ordered]@{product=$Id;version=[string]$version;size=$zip.Length;sha256=$hash;notes=$about.en;notesRu=$about.ru}
+ $meta.iconSha256=$null
+ $icon=Join-Path (Get-Item -LiteralPath $AboutFile).DirectoryName 'Icon.dds'
+ if(Test-Path -LiteralPath $icon){
+  $art=Get-Item -LiteralPath $icon -Force
+  if($art.Length -ne [ReleaseInfo]::IconSize -or ($art.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid icon: $icon"}
+  $dds=[IO.File]::ReadAllBytes($icon)
+  if(![ReleaseInfo]::IconFormat($dds)){throw "Expected a 64x64 BGRA8 DDS: $icon"}
+  $meta.iconSha256=(Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash
+ }
  if($ReleaseVersion){$meta.releaseVersion=$ReleaseVersion}
  if($WorkshopId){$meta.workshopId=$WorkshopId}
  $bytes=[Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Compress))

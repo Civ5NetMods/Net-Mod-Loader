@@ -158,7 +158,7 @@ local function exercise(run,hostCode,panelCode,action,main)
         ui.C5MLOpen.click()
         assert(ui.C5MLFooter.text=="",ui.C5MLFooter.text)
         assert(not ui.C5MLModUpdate1.hidden and ui.C5MLApply.hidden)
-        assert(table.concat(requests,",")=="1,16,2,16",table.concat(requests,","))
+        assert(table.concat(requests,",")=="1,16,2,16,16",table.concat(requests,","))
         idle()
         assert(os.rename(dll..".stage",dll))
     end

@@ -143,6 +143,12 @@ local function run(ru,offline,mode,language)
             end
             if p==1 or p==2 or p==16 then
                 assert(target==0)
+                if mode=="sequence" and p==16 then
+                    local ready=#calls>6
+                    return {state=1,target=0,icons=not ready and 1 or nil,items={[0]={state=1},
+                        [129]={id="HostGuard",state=2,version="1.0.6",icon=ready and "cached.dds" or nil},
+                        [130]={id="NetSystemFixes",state=2,version="0.2.0"}}}
+                end
                 if mode=="unavailable" then return {state=5,target=0} end
                 if mode=="inventory" then
                     if p==2 and #calls>3 then return {state=5,target=0} end
@@ -208,6 +214,7 @@ local function run(ru,offline,mode,language)
         end
         local update=slot.update
         slot.update=function(op,target)
+            if op==17 then return 1 end
             if op==11 then local r=update(op,target);r.live=1;return r end
             if op==13 then
                 assert(not pending and additions[1].target==target)
@@ -482,9 +489,10 @@ local function run(ru,offline,mode,language)
                 tick()
                 assert(not Controls.C5MLRefresh.disabled and not Controls.C5MLModUpdate1.disabled and not Controls.C5MLModUpdate2.disabled)
             end
-            assert(table.concat(calls,",")=="0:1,1:5,1:13,2:5,2:13")
+            assert(table.concat(calls,",")=="0:1,1:5,1:13,2:5,2:13,0:16,0:16")
+            assert(Controls.C5MLIcon1.texture=="cached.dds" and Controls.C5MLIcon2.u==64)
             press("ModUpdate1")
-            assert(calls[6]=="129:14" and calls[7]=="129:3")
+            assert(calls[8]=="129:14" and calls[9]=="129:3")
             return
         end
         if mode=="reconnect" then

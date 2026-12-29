@@ -44,6 +44,7 @@
             if row.id and not session.items[row.id] then
                 local spec=q.offers[row.id] or {id=row.id,name=row.id:gsub("([a-z0-9])([A-Z])","%1 %2"),offer=true}
                 spec.target=target
+                spec.icon=row.icon
                 nextOffers[row.id]=spec
                 init(spec)
             end
@@ -448,6 +449,7 @@
                 q.rescan=false
             else
                 q.hasCatalog=true
+                q.icons=x.icons==1
                 if a.op==1 and x.cached==1 then q.revalidate=true end
             end
             syncOffers(x.items)
@@ -615,6 +617,11 @@
         if closing() or elapsed<(started and 0.25 or 1.5) then return end
         elapsed=0
         pollStops()
+        if q.icons then
+            local ok,state=pcall(query,17,0)
+            q.icons=ok and state==0
+            if ok and state==1 then q.rescan=true end
+        end
         if q.active then
             local live=q.active.live
             poll(0)
