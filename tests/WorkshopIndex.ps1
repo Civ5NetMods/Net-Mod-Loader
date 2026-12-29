@@ -18,7 +18,7 @@ __declspec(dllexport) int TestMetadata(VM *L){
     for(U i=0;i<sizeof name;i++)manifest[20+i]=(B)name[i];
     concat(folder,TEST_ROOT,L"\\",L"");
     lua_createtable(L,0,1);
-    displayRelease(L,7);
+    displayRelease(L,7,0);
     return 1;
 }
 __declspec(dllexport) int TestReoffer(VM *L){
