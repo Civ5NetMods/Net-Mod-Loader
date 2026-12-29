@@ -42,7 +42,7 @@ Net Mod Loader добавляет в главное меню Civilization V ра
 - Активация нескольких модов за один раз без перезапуска игры.
 - Применение отложенных изменений при выходе из игры.
 
-[Руководство по управлению модами и устранению неполадок](docs/GUIDE.ru.md)
+[Руководство по управлению модами и устранению неполадок](docs/GUIDE.ru.md) · [Лицензия](LICENSE)
 
 Для разработчиков — [сборка первого мода](docs/ADDONS.ru.md), [общие нативные подписки](docs/HOOKS.ru.md) и [совместимость](docs/COMPATIBILITY.ru.md).
 
@@ -88,6 +88,6 @@ After you restart the game, Net Mod Loader and installed Civ5NetMods multiplayer
 - Activate several mods at once without restarting the game.
 - Apply queued changes when you exit the game.
 
-[Guide to managing mods and troubleshooting](docs/GUIDE.en.md)
+[Guide to managing mods and troubleshooting](docs/GUIDE.en.md) · [License](LICENSE)
 
 Developer guides in Russian cover [building your first mod](docs/ADDONS.ru.md), [sharing native hooks](docs/HOOKS.ru.md) and [compatibility](docs/COMPATIBILITY.ru.md).
