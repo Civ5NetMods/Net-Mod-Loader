@@ -60,10 +60,6 @@
             end
             session.items[id],states[spec]=nil,nil
             if remove then
-                if not q.positions then
-                    q.positions,q.lastPosition={},#catalog
-                    for i,row in ipairs(catalog) do q.positions[row.id]=i end
-                end
                 if q.inventory then q.inventory[id]=nil end
                 if reply.offer then
                     -- Resolve the restored offer's icon from the pinned catalog.

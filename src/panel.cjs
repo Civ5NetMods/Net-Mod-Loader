@@ -22,7 +22,10 @@ module.exports = function panel() {
     ${text(prefix+'Version',0,0,nameWidth,16)}
   </Stack>`;
   const activate=`<GridButton Style="SmallButton" Anchor="R,B" Offset="14,0" Size="228,32" StateOffsetIncrement="0,0" ID="C5MLActivate">
-    <Image Anchor="C,C" Size="228,32" Texture="C5MLPanel.dds" TextureOffset="0,192" ConsumeMouse="0"/>
+    <Image Anchor="C,C" Size="228,32" Texture="C5MLPanel.dds" TextureOffset="0,192" Color="223,227,255,215" ConsumeMouse="0"/>
+    <ShowOnMouseOver>
+      <Box Anchor="C,C" Size="220,24" Color="255,243,185,112" ConsumeMouse="0"/>
+    </ShowOnMouseOver>
     <Label Anchor="C,C" ID="C5MLActivateLabel" Font="TwCenMT18" Color="46,28,5,255" String="" ConsumeMouse="0"/>
   </GridButton>`;
   const divider='<Image Anchor="C,B" Texture="HorizontalTrim.dds" Size="904,2" ConsumeMouse="0"/>';

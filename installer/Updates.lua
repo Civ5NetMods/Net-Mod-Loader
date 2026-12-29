@@ -19,24 +19,23 @@
     end
     init(loader)
     for _,spec in ipairs(installed) do init(spec) end
+    local function displayOrder(a,b)
+        if (a.offer==true)~=(b.offer==true) then return not a.offer end
+        if Locale and Locale.Compare then
+            local order=Locale.Compare(a.name,b.name)
+            if order~=0 then return order<0 end
+        else
+            local left,right=a.name:lower(),b.name:lower()
+            if left~=right then return left<right end
+        end
+        return a.id<b.id
+    end
     local function rebuild()
+        -- Only reorder the view. The session keeps its module startup order.
         for i,spec in ipairs(installed) do catalog[i]=spec end
         for i=#catalog,#installed+1,-1 do catalog[i]=nil end
-        local list={}
-        for _,spec in pairs(q.offers) do list[#list+1]=spec end
-        table.sort(list,function(a,b) return a.id<b.id end)
-        for _,spec in ipairs(list) do catalog[#catalog+1]=spec end
-        -- After a removal keep the visible order, even across a refresh or a
-        -- recreated menu. Append newly discovered products in normal order.
-        if q.positions then
-            for _,spec in ipairs(catalog) do
-                if not q.positions[spec.id] then
-                    q.lastPosition=q.lastPosition+1
-                    q.positions[spec.id]=q.lastPosition
-                end
-            end
-            table.sort(catalog,function(a,b) return q.positions[a.id]<q.positions[b.id] end)
-        end
+        for _,spec in pairs(q.offers) do catalog[#catalog+1]=spec end
+        table.sort(catalog,displayOrder)
     end
     local function syncOffers(items)
         local nextOffers={}
