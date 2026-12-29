@@ -21,16 +21,19 @@ public sealed class ModulePackage {
 
     const string Record="C5ML.module";
     const int Limit=16*1024*1024;
-    readonly string id,key,mods,backups;
+    readonly string id,key,mods;
     readonly int current;
     readonly Dictionary<string,byte[]> files=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
     string folder;
     static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid or changed module package");}
-    public ModulePackage(string id,int version,string key,string profile,string backups){
+    public ModulePackage(string id,int version,string key,string profile){
         Require(Regex.IsMatch(id,@"\A[A-Za-z][A-Za-z0-9_]{0,30}\z") && version>=0);
         this.id=id;this.current=version;this.key=key;
-        this.mods=Path.Combine(profile,"MODS");this.backups=backups;
+        this.mods=Path.Combine(profile,"MODS");
     }
+    // Older local packaging scripts passed a backup location as the fifth argument.
+    public ModulePackage(string id,int version,string key,string profile,string backups)
+        :this(id,version,key,profile){}
     public static string Repository(string loaderRepo,string id){
         return loaderRepo.Split('/')[0]+"/"+Regex.Replace(id,@"(?<=[a-z0-9])(?=[A-Z])","-");
     }
@@ -84,6 +87,8 @@ public sealed class ModulePackage {
         byte[] record=content[Record];
         int flags=VerifyRecord(record,version);
         if(incoming){
+            var allowed=new HashSet<string>(Names(),StringComparer.Ordinal){Record,id+".modinfo"};
+            Require(content.Keys.All(allowed.Contains));
             Require(BitConverter.ToInt32(record,8)==1);
             Require(Regex.IsMatch(Field(record,52,48),@"\A[A-Za-z0-9 ._-]{1,47}\z"));
             if(record[100]!=0)Require((flags&1)!=0 && Regex.IsMatch(Field(record,100,48),@"\A[A-Za-z][A-Za-z0-9_]{0,46}\z"));
@@ -101,7 +106,7 @@ public sealed class ModulePackage {
     }
     // Staging uses the same verifier as the in-game updater, including v1.
     public static int ValidateArchive(string id,byte[] data,string publicKey){
-        var package=new ModulePackage(id,1,publicKey,".",".");
+        var package=new ModulePackage(id,1,publicKey,".");
         using(var stream=new MemoryStream(data)){
             var content=package.ReadArchive(stream);
             int version=BitConverter.ToInt32(content[Record],4);
@@ -173,7 +178,7 @@ public sealed class ModulePackage {
         Require(!Regex.IsMatch(name,@"\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z",RegexOptions.IgnoreCase));
         folder=Path.Combine(mods,name+WorkshopSuffix);
         Safe(folder);
-        Require(!File.Exists(folder) && (!Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any()));
+        Require(!File.Exists(folder) && (!Directory.Exists(folder) || Directory.EnumerateFileSystemEntries(folder).All(ReplacementFile)));
         if(!Directory.Exists(mods))return;
         foreach(var dir in Directory.GetDirectories(mods)){
             if(Path.GetFileName(dir).StartsWith(".") || (File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
@@ -191,104 +196,129 @@ public sealed class ModulePackage {
         Require(files.ContainsKey(info)==next.ContainsKey(info));
         if(files.ContainsKey(info))Require(Identity(files[info],current)==Identity(next[info],BitConverter.ToInt32(next[Record],4)));
     }
-    static void Write(string path,byte[] data,byte[] expected){
-        Safe(path);
-        string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{
-            if(data!=null)using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
-                stream.Write(data,0,data.Length);stream.Flush(true);
-            }
-            if(expected==null)Require(!File.Exists(path) && !Directory.Exists(path));
-            else Require(Read(path,Limit).SequenceEqual(expected));
-            if(data==null)File.Delete(path);
-            else if(expected==null)File.Move(tmp,path);
-            else File.Replace(tmp,path,null);
-        }finally{if(File.Exists(tmp))File.Delete(tmp);}
+    // ReplaceFile on Windows can leave the old file as <target>~RFxxxxxxxx.TMP.
+    // Only recognize that exact suffix on this package's own top-level names.
+    bool ReplacementFile(string path){
+        var m=Regex.Match(Path.GetFileName(path),@"\A(.+)~RF[0-9a-fA-F]{8}\.TMP\z",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        return m.Success && Names().Concat(new[]{Record,id+".modinfo"})
+            .Contains(m.Groups[1].Value,StringComparer.OrdinalIgnoreCase) &&
+            (File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0;
     }
-    // Keep staging outside MODS so Civ V never discovers a partial .modinfo or DLL.
-    internal void PublishNew(Dictionary<string,byte[]> next){
-        Require(Installing && folder!=null);
-        string stage=Path.Combine(Path.GetDirectoryName(mods),".c5ml-"+Guid.NewGuid().ToString("N"));
-        Safe(stage);
-        Require(!Directory.Exists(stage));
-        Directory.CreateDirectory(stage);
-        var created=new List<string>();
-        bool published=false;
-        try{
-            PrepareInstall(next);
-            foreach(var pair in next){
-                string path=Path.Combine(stage,pair.Key);
-                Write(path,pair.Value,null);
-                created.Add(path);
-                Require(Read(path,Limit).SequenceEqual(pair.Value));
-            }
-            PrepareInstall(next);
-            Directory.CreateDirectory(mods);
-            if(Directory.Exists(folder))Directory.Delete(folder,false);
-            Directory.Move(stage,folder);
-            published=true;
-        }finally{
-            if(!published){
-                foreach(string path in created)File.Delete(path);
-                Directory.Delete(stage,false);
-            }
-        }
-    }
-    public string Apply(Dictionary<string,byte[]> next,Action<int> progress){
-        Require(folder!=null);
-        var fresh=new ModulePackage(id,current,key,Path.GetDirectoryName(mods),backups);
-        fresh.Prepare(next);
+    void CheckPrevious(){
+        var fresh=new ModulePackage(id,current,key,Path.GetDirectoryName(mods));
+        fresh.Prepare(null);
         Require(folder==fresh.folder && files.Count==fresh.files.Count &&
             files.All(x=>fresh.files.ContainsKey(x.Key) && x.Value.SequenceEqual(fresh.files[x.Key])));
-        var target=next??new Dictionary<string,byte[]>();
-        bool created=Installing && !Directory.Exists(folder);
-        string backup=null;
-        if(Installing){
-            Directory.CreateDirectory(folder);
-            Safe(folder);
-            Require(!Directory.EnumerateFileSystemEntries(folder).Any());
-        }else{
-            backup=Path.Combine(backups,Guid.NewGuid().ToString("N"),Path.GetFileName(folder));
-            Safe(backup);Directory.CreateDirectory(backup);
-        }
-        foreach(var pair in files){
-            string dest=Path.Combine(backup,pair.Key);
-            Write(dest,pair.Value,null);
-            Require(Read(dest,Limit).SequenceEqual(pair.Value));
-        }
-        string info=id+".modinfo";
-        var workshop=Installing || next==null?null:WorkshopUpdate.Prepare(
-            Path.GetDirectoryName(mods),Path.Combine(folder,info),info,files,target);
-        var changed=new Stack<string>();
-        var names=files.Keys.Union(target.Keys).OrderBy(n=>n==Record?1:0).ToArray();
+    }
+    static void MoveExtra(string from,string to){
+        Safe(from);Safe(to);
+        if(Directory.Exists(from))Directory.Move(from,to);
+        else File.Move(from,to);
+    }
+    // Never recursively delete a directory from MODS. If cleanup is blocked after
+    // commit, keep the remaining files outside MODS instead of undoing a committed DB change.
+    static void Cleanup(string directory,IEnumerable<string> names){
         try{
+            Safe(directory);
             foreach(string name in names){
-                byte[] before,after;
-                files.TryGetValue(name,out before);target.TryGetValue(name,out after);
-                if(before!=null && after!=null && before.SequenceEqual(after))continue;
-                Write(Path.Combine(folder,name),after,before);
-                changed.Push(name);
-                if(progress!=null)progress(changed.Count);
+                string path=Path.Combine(directory,name);
+                Safe(path);
+                File.Delete(path);
             }
-            foreach(string name in names){
-                string path=Path.Combine(folder,name);
-                Require(target.ContainsKey(name)?Read(path,Limit).SequenceEqual(target[name]):!File.Exists(path));
+            if(!Directory.EnumerateFileSystemEntries(directory).Any())Directory.Delete(directory,false);
+        }catch(InvalidDataException){}catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    // Both live installs and the exit queue use the same directory transaction.
+    // Staging alongside MODS keeps the renames on one volume, even with redirected Documents.
+    public string Apply(Dictionary<string,byte[]> next,Action<int> progress){
+        Require(folder!=null);
+        if(Installing)PrepareInstall(next);
+        else {
+            CheckPrevious();
+            if(next!=null){
+                int version=BitConverter.ToInt32(next[Record],4);
+                Require(version>current);
+                VerifyFiles(next,version,true);
+            }
+        }
+        string profile=Path.GetDirectoryName(mods),info=id+".modinfo";
+        var workshop=Installing || next==null?null:WorkshopUpdate.Prepare(
+            profile,Path.Combine(folder,info),info,files,next);
+        string token=Guid.NewGuid().ToString("N");
+        string stage=Path.Combine(profile,".c5ml-"+token);
+        string previous=Path.Combine(profile,"NetModLoader-"+id+"-"+token);
+        Safe(stage);Safe(previous);
+        Require(!Directory.Exists(stage) && !Directory.Exists(previous));
+        var staged=new List<string>();
+        var obsolete=new List<string>();
+        var transferred=new Stack<string>();
+        bool moved=false,published=false,created=false;
+        try{
+            if(next!=null){
+                Directory.CreateDirectory(stage);
+                created=true;
+                foreach(var pair in next){
+                    string path=Path.Combine(stage,pair.Key);
+                    using(var s=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                        staged.Add(pair.Key);
+                        s.Write(pair.Value,0,pair.Value.Length);
+                        s.Flush(true);
+                    }
+                    Require(Read(path,Limit).SequenceEqual(pair.Value));
+                }
+            }
+            if(Installing){
+                Directory.CreateDirectory(mods);
+                PrepareInstall(next);
+            }
+            if(Directory.Exists(folder)){
+                Safe(folder);
+                Directory.Move(folder,previous);
+                moved=true;
+                Safe(previous);
+                foreach(var pair in files)
+                    Require(Read(Path.Combine(previous,pair.Key),Limit).SequenceEqual(pair.Value));
+                foreach(string path in Directory.GetFileSystemEntries(previous)){
+                    string name=Path.GetFileName(path);
+                    if(files.ContainsKey(name) || ReplacementFile(path)){
+                        Safe(path);
+                        if((File.GetAttributes(path)&FileAttributes.ReadOnly)!=0)throw new IOException(path);
+                        using(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None)){}
+                        obsolete.Add(name);
+                    }else{
+                        Require(!Installing);
+                        // Preserve private additions in place on update, outside MODS on removal.
+                        if(next==null)continue;
+                        MoveExtra(path,Path.Combine(stage,name));
+                        transferred.Push(name);
+                    }
+                }
+            }else Require(Installing);
+            if(next!=null){
+                Directory.Move(stage,folder);
+                published=true;
+                foreach(var pair in next)
+                    Require(Read(Path.Combine(folder,pair.Key),Limit).SequenceEqual(pair.Value));
+            }else Require(!Directory.Exists(folder) && !File.Exists(folder));
+            if(progress!=null){
+                int count=next==null?files.Count:next.Count;
+                for(int i=1;i<=count;i++)progress(i);
             }
             if(workshop!=null)workshop.Commit();
-            if(next==null && !Directory.EnumerateFileSystemEntries(folder).Any())Directory.Delete(folder,false);
-            return backup;
         }catch(Exception error){
-            bool restored=true;
-            foreach(string name in changed){
-                byte[] before,after;
-                files.TryGetValue(name,out before);target.TryGetValue(name,out after);
-                try{
-                    Write(Path.Combine(folder,name),before,after);
-                    if(workshop!=null && name==info)workshop.RestoreStamp();
-                }catch{restored=false;}
+            try{
+                if(published)Directory.Move(folder,stage);
+                foreach(string name in transferred)
+                    MoveExtra(Path.Combine(stage,name),Path.Combine(previous,name));
+                if(moved)Directory.Move(previous,folder);
+            }catch(Exception rollback){
+                throw new IOException("Incomplete rollback. "+previous+" "+stage,new AggregateException(error,rollback));
             }
-            if(created)try{Directory.Delete(folder,false);}catch(IOException){restored=false;}
-            throw new IOException((restored?"Rolled back. ":"Incomplete rollback. ")+backup,error);
+            if(created)Cleanup(stage,staged);
+            throw new IOException("Rolled back.",error);
         }
+        if(moved)Cleanup(previous,obsolete);
+        return moved && Directory.Exists(previous)?previous:null;
     }
 }

@@ -404,7 +404,7 @@ static partial class Worker {
             if((i==0)!=(id.Length==0))throw new InvalidDataException();
             int state;
             try{
-                var package=i==0?null:new ModulePackage(id,installed,pin,".",".");
+                var package=i==0?null:new ModulePackage(id,installed,pin,".");
                 var u=new Update(feed,i==0?loaderVersion:installed.ToString(),i==0?null:id);
                 state=u.Run(op,"",null,x=>Show(view,offset,x),null,package,null,entries);
             }catch(InvalidDataException){state=7;}catch(IOException){state=5;}catch(CryptographicException){state=7;}
@@ -421,14 +421,14 @@ static partial class Worker {
     // inside the same mutex used by the scanner and the exit queue.
     internal static int InstallNew(ReleaseFeed feed,string digest,string id,string version,
         string pin,string profile,Action check){
-        return ApplyLive(4,feed,digest,id,version,0,pin,profile,null,check);
+        return ApplyLive(4,feed,digest,id,version,0,pin,profile,check);
     }
     internal static int ApplyLive(int op,ReleaseFeed feed,string digest,string id,string version,
-        int installed,string pin,string profile,string backups,Action check,Action<ulong> consent=null){
+        int installed,string pin,string profile,Action check,Action<ulong> consent=null){
         if(op<4 || op>6 || (op==4?installed!=0:installed<=0) || String.IsNullOrEmpty(id) ||
            String.Equals(id,VersionCatalog.Loader,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException();
-        var package=new ModulePackage(id,installed,pin,profile,backups);
+        var package=new ModulePackage(id,installed,pin,profile);
         Action<Dictionary<string,byte[]>> commit=files=>{
             using(var gate=new Mutex(false,@"Local\NetModLoader.Setup.1")){
                 bool locked=false;
@@ -437,8 +437,7 @@ static partial class Worker {
                     if(!locked)throw new IOException();
                     check();
                     package.Prepare(files);
-                    if(op==4)package.PublishNew(files);
-                    else package.Apply(files,null);
+                    package.Apply(files,null);
                 }finally{if(locked)gate.ReleaseMutex();}
             }
         };
@@ -477,7 +476,7 @@ static partial class Worker {
                         Action<ulong> consent=null;
                         if(op==4 && view.ReadByte(4220)==1)consent=item=>publication=item;
                         int result=ApplyLive(op,feed,ReadText(view,4152,64),id,ReadText(view,4,16),
-                            installed,Channel.Modules,plan.Profile,Path.Combine(LoaderBackups,"Modules"),()=>{
+                            installed,Channel.Modules,plan.Profile,()=>{
                                 if(game.HasExited)throw new GameRunningException();
                                 CheckGames(pid);
                             },consent);
@@ -489,7 +488,7 @@ static partial class Worker {
                         return result;
                     }
                 }
-                var package=id.Length==0?null:new ModulePackage(id,installed,Channel.Modules,".",".");
+                var package=id.Length==0?null:new ModulePackage(id,installed,Channel.Modules,".");
                 var u=new Update(feed,package==null?Channel.Version:installed.ToString(),package==null?null:id);
                 return u.Run(3,ReadText(view,4,16),n=>{
                     if(view.ReadByte(4148)!=0)throw new OperationCanceledException();

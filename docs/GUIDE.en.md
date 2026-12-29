@@ -64,10 +64,12 @@ With the game closed, you can also run `NetModLoaderSetup.exe`, select the game 
 | `Assets\DLC\NetModLoader` in the game folder | Loader files, local copies of menu screens and version information in `NetModLoader.install`. |
 | `Documents\My Games\Sid Meier's Civilization 5\MODS\Net Mod Loader (v 1)` | Startup files `Action.lua` and `NetModLoader.modinfo`. Workshop installations also include `NetModLoaderSetup.exe` and `NetModLoaderSetup.modinfo`. |
 | `Documents\My Games\Sid Meier's Civilization 5\ModUserData` | Mod settings, the Host Guard ban list and nickname history. Removing the mod preserves this data. |
-| `%LOCALAPPDATA%\NetModLoader\Backups` | Loader backups with original paths in `locations.txt`. The `Modules` subfolder contains mod backups. |
+| `%LOCALAPPDATA%\NetModLoader\Backups` | Net Mod Loader backups with original paths in `locations.txt`. Existing mod backups in the `Modules` subfolder are preserved. |
 
 The installer leaves the original game executables, GameCore and UI files unchanged. When you update a Workshop installation, the new EXE replaces the previous one in the same folder. GitHub installations don’t need a separate EXE in `MODS`.
 
-To restore a mod, close the game, move the damaged folder outside `MODS` and copy the mod folder from `Backups\Modules` into its place. Keep the original folder name.
+When you update or remove a mod, Net Mod Loader keeps the previous version temporarily in case something goes wrong. It deletes that copy once the operation succeeds. Files you added to the mod folder stay there during updates. If you remove the mod, you’ll find those files next to `MODS` in a separate folder with a name like `NetModLoader-HostGuard-…`.
+
+To restore a damaged mod, close the game, move the mod folder outside `MODS`, start the game and reinstall the mod from **Multiplayer Mods**.
 
 The installer needs write access to the game and mod folders. Network paths and reparse points in managed folders are unsupported. Game paths containing non-Latin characters need an available Windows short name. If your game still has direct Host Guard edits or an `Assets\DLC\HostGuard` folder, make a backup and restore the original game files before installing the loader.

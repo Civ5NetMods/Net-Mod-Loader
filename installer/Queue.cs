@@ -161,7 +161,7 @@ static partial class Worker {
             string label=(++n)+" / "+jobs.Length+"   "+job.Name;
             progress(UiText.Checking+label,0);
             check();
-            ModulePackage package=job.Loader?null:new ModulePackage(job.Id,job.Installed,pin,plan.Profile,Path.Combine(backups,"Modules"));
+            ModulePackage package=job.Loader?null:new ModulePackage(job.Id,job.Installed,pin,plan.Profile);
             packages.Add(job,package);
             if(job.Remove){
                 if(job.Loader)Engine.VerifyBackup(plan,backups,backup);

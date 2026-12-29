@@ -172,11 +172,11 @@ static class ModuleTests {
         var current=new ModulePackage(a.Id,1,pin,docs,backup);
         var live=new Update(feed,"1",a.Id);
         Check(live.Run(3,upgrade.Version,p=>{},r=>{},null,current,null,feed.Pinned(upgrade.Digest))==3,"download signed revision");
-        Func<int,int,int> apply=(op,v)=>Worker.ApplyLive(op,feed,upgrade.Digest,a.Id,upgrade.Version,v,pin,docs,backup,()=>{});
+        Func<int,int,int> apply=(op,v)=>Worker.ApplyLive(op,feed,upgrade.Digest,a.Id,upgrade.Version,v,pin,docs,()=>{});
         Reject(()=>apply(5,0));
         Reject(()=>apply(6,0));
-        Reject(()=>Worker.ApplyLive(6,null,null,VersionCatalog.Loader,null,1,pin,docs,backup,()=>{}));
-        Reject(()=>Worker.ApplyLive(5,feed,upgrade.Digest,a.Id,upgrade.Version,1,pin,docs,backup,()=>{throw new InvalidDataException();}));
+        Reject(()=>Worker.ApplyLive(6,null,null,VersionCatalog.Loader,null,1,pin,docs,()=>{}));
+        Reject(()=>Worker.ApplyLive(5,feed,upgrade.Digest,a.Id,upgrade.Version,1,pin,docs,()=>{throw new InvalidDataException();}));
         Match(host,before);
         using(var locked=File.Open(dll,FileMode.Open,FileAccess.Read,FileShare.Read)){
             bool failed=false;
@@ -189,9 +189,13 @@ static class ModuleTests {
         Reject(()=>apply(6,1));
         Match(host,after);
         File.WriteAllText(keep,"private");
-        Check(Worker.ApplyLive(6,null,null,a.Id,null,2,pin,docs,backup,()=>{})==4,"offline live removal");
-        Check(File.ReadAllText(keep)=="private" && Directory.GetFiles(host).Length==1,"only package files removed");
-        File.Delete(keep);
+        File.WriteAllBytes(dll+"~RF176fc930.TMP",before["Civ5HostGuard.dll"]);
+        Check(Worker.ApplyLive(6,null,null,a.Id,null,2,pin,docs,()=>{})==4,"offline live removal");
+        Check(!Directory.Exists(host),"live removal left an occupied directory");
+        var saved=Directory.GetDirectories(docs,"NetModLoader-HostGuard-*")
+            .Single(d=>File.Exists(Path.Combine(d,"keep")));
+        Check(File.ReadAllText(Path.Combine(saved,"keep"))=="private" &&
+            Directory.GetFileSystemEntries(saved).Length==1,"only private file retained");
         Check(install(a.Id)==4,"reinstall after live removal");
         Match(host,before);
         Console.WriteLine("PASS live install, update, lock rollback, stale revision, offline removal and reinstall");
@@ -333,14 +337,25 @@ static class ModuleTests {
             Action<int> fail=i=>{if(i==3)throw new IOException("injected");};
             try{mod.Apply(prepared,fail);throw new Exception("no rollback");}catch(IOException){}
             Match(folder,before);Match(user,data);
-            string saved=mod.Apply(prepared,null);
-            Match(saved,before);Match(folder,after);Match(user,data);
+            Check(File.ReadAllText(Path.Combine(folder,"local.txt"))=="keep","update rollback lost extra");
+            string orphan=dll+"~RF176fc930.TMP";
+            File.WriteAllBytes(orphan,before["Civ5HostGuard.dll"]);
+            Check(mod.Apply(prepared,null)==null && !File.Exists(orphan),"update left temporary files");
+            Match(folder,after);Match(user,data);
+            Check(File.ReadAllText(Path.Combine(folder,"local.txt"))=="keep","update lost extra");
+            Directory.CreateDirectory(Path.Combine(folder,"private"));
+            File.WriteAllText(Path.Combine(folder,@"private\notes.txt"),"custom");
+            File.WriteAllBytes(orphan,before["Civ5HostGuard.dll"]);
             var removal=new ModulePackage(id,2,pin,docs,backup);
             removal.Prepare(null);
             try{removal.Apply(null,fail);throw new Exception("no delete rollback");}catch(IOException){}
             Match(folder,after);Match(user,data);
-            Match(removal.Apply(null,null),after);Match(user,data);
-            Check(Directory.GetFiles(folder).Length==1 && File.ReadAllText(Path.Combine(folder,"local.txt"))=="keep","foreign file removed");
+            Check(File.Exists(orphan),"failed removal did not restore original directory");
+            string saved=removal.Apply(null,null);
+            Match(user,data);
+            Check(!Directory.Exists(folder) && Directory.GetFileSystemEntries(saved).Length==2 &&
+                File.ReadAllText(Path.Combine(saved,"local.txt"))=="keep" &&
+                File.ReadAllText(Path.Combine(saved,@"private\notes.txt"))=="custom","preserve private files outside MODS");
             var first=new Update(new ReleaseFeed(cache,"Civ5NetMods/Net-Mod-Loader",pub,pin,fetch),"0",id);
             var dest=Path.Combine(mods,"Host Guard (v 1)");
             prepared=null;
@@ -360,6 +375,25 @@ static class ModuleTests {
             var uninstall=new ModulePackage(id,2,pin,docs,backup);
             uninstall.Prepare(null);uninstall.Apply(null,null);
             Check(!Directory.Exists(dest),"uninstall after install");
+            Directory.CreateDirectory(dest);
+            string leftover=Path.Combine(dest,"Civ5HostGuard.dll~RF176fc930.TMP");
+            File.WriteAllBytes(leftover,before["Civ5HostGuard.dll"]);
+            string otherTmp=Path.Combine(dest,"Civ5Other.dll~RF176fc930.TMP");
+            File.WriteAllText(otherTmp,"private");
+            Reject(()=>install.Prepare(prepared));
+            Check(File.Exists(leftover) && File.ReadAllText(otherTmp)=="private","foreign temp touched");
+            File.Delete(otherTmp);
+            install.Prepare(prepared);
+            try{install.Apply(prepared,fail);throw new Exception("legacy install rollback missed");}catch(IOException){}
+            Check(File.Exists(leftover) && Directory.GetFiles(dest).Length==1,"rollback lost legacy residue");
+            Check(install.Apply(prepared,null)==null && !File.Exists(leftover),"legacy residue blocked install");
+            Match(dest,after);
+            var clean=new ModulePackage(id,2,pin,docs);
+            clean.Prepare(null);
+            Check(clean.Apply(null,null)==null && !Directory.Exists(dest),"clean removal");
+            Check(!Directory.Exists(backup) && Directory.GetDirectories(docs,"NetModLoader-HostGuard-*").Single()==saved &&
+                !Directory.GetDirectories(docs,".c5ml-*").Any(),"temporary copies retained");
+            Console.WriteLine("PASS directory rollback, private files, legacy DLL residue, reinstall and no persistent backups");
             var sample=Package(key,"OtherMod",1);
             string second=Path.Combine(mods,"Another");
             Directory.CreateDirectory(second);
