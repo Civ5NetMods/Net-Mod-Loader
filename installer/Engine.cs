@@ -84,6 +84,7 @@ static partial class Engine {
             string s=File.ReadAllText(Source(game,name),Utf);
             if(name=="InGame.lua" || name=="MPList.lua"){
                 if(name=="InGame.lua" ? !CanAttachInGame(s) : !CanAttachPlayerRows(s))continue;
+                if(name=="MPList.lua")s=KeepPlayerListUpdating(s);
                 data[DLC+@"\UI\"+name]=Utf.GetBytes(s+"\n"+Text(name).Replace("@REG@",reg));
                 continue;
             }

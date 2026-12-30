@@ -10,6 +10,21 @@ internal static bool CanAttachPlayerRows(string s){
     return entries.Count==1 && bind.Count==2 && build.Count==1 &&
         entries[0].Index<bind[0].Index && bind[1].Index<build[0].Index;
 }
+// ConfirmKick notifies its parent when the dialog closes. MPList itself
+// stays visible and still needs OnUpdate to consume turn status changes.
+static string KeepPlayerListUpdating(string s){
+    const string handler=@"(?m)^[ \t]*function\s+ShowHideHandler\s*\(\s*bIsHide\s*\)\s*"+
+        @"if\s*\(\s*not\s+bIsHide\s*\)\s*then\s*ContextPtr:SetUpdate\(\s*OnUpdate\s*\);\s*"+
+        @"(?<hide>else)\s*ContextPtr:ClearUpdate\(\s*\);\s*end\s*end\s*"+
+        @"ContextPtr:SetShowHideHandler\(\s*ShowHideHandler\s*\);";
+    var match=Regex.Match(s,handler);
+    if(!match.Success || Regex.Matches(s,@"\bfunction\s+ShowHideHandler\s*\(").Count!=1 ||
+       Regex.Matches(s,@"\bContextPtr:SetShowHideHandler\s*\(").Count!=1 ||
+       Regex.Matches(s,@"\bUIManager:PushModal\(\s*Controls\.ConfirmKick\s*,\s*true\s*\)").Count!=1)return s;
+    var hide=match.Groups["hide"];
+    return s.Remove(hide.Index,hide.Length).Insert(hide.Index,
+        "elseif not Game.IsNetworkMultiPlayer() or ContextPtr:IsHidden() then");
+}
 internal static bool CanAttachInGame(string s){
     if(s.Contains("C5ML InGame") || s.Contains("ContextPtr:SetShutdown"))return false;
     var turn=Regex.Matches(s,@"(?m)^[ \t]*Events\.ActivePlayerTurnStart\.Add\(\s*OnActivePlayerTurnStart\s*\)");
