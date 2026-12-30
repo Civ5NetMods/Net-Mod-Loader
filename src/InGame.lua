@@ -11,6 +11,11 @@ local function cmlWatchGame()
     local token={}
     slot.world=token
     local attached,closed=false,false
+    function token.cityStateRefresh(after,...)
+        if attached and not closed and slot.world==token and PopupPriority[key]==slot then
+            cmlDispatch(after and "cityStateRefreshed" or "cityStateRefreshing",...)
+        end
+    end
     local subscriptions={}
     local function dispatch(event)
         if closed or slot.world~=token or PopupPriority[key]~=slot then return end

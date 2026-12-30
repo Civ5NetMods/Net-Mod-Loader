@@ -36,6 +36,29 @@ class Tests {
             check(original.Replace("ChatStack:ReleaseChild","OtherStack:ReleaseChild"),false);
         } finally { File.WriteAllBytes(room,before); }
     }
+    static void CheckCityState(string game){
+        string path=Engine.Source(game,Engine.CityStateScreen);
+        string original=File.ReadAllText(path);
+        Func<string,string> edit=s=>Engine.AttachCityState(s,"-- test bridge");
+        string moved="-- relocated\n"+original.Replace("\r\n","\n");
+        Assert(edit(moved)==moved.Replace("Events.SerialEventGameDataDirty.Add(OnGameDataDirty);","-- test bridge"),
+            "City state redraw only");
+        Assert(edit(moved.Replace("\n","\r\n"))!=null,"City state CRLF");
+        Assert(edit(original.Replace("PopulateGiftChoices();","Other();"))==null &&
+            edit(original.Replace("OnDisplay();","Other();"))==null &&
+            edit(original.Replace("g_iMinorCivID","otherID"))==null &&
+            edit(original+"\nfunction OnGiveButtonClicked() end")==null &&
+            edit(original+"\nEvents.SerialEventGameDataDirty.Add(OnGameDataDirty);")==null,"Unsafe city state hooks");
+        var saved=File.ReadAllBytes(path);
+        try{
+            foreach(bool missing in new[]{false,true}){
+                if(missing)File.Delete(path);else Put(path,original.Replace("GiveStack","OtherStack"));
+                var files=Engine.Build(game);
+                Assert(!files.ContainsKey(Engine.DLC+@"\UI\"+Engine.CityStateScreen) &&
+                    files.ContainsKey(Engine.DLC+@"\UI\InGame.lua"),"Optional city state UI");
+            }
+        }finally{File.WriteAllBytes(path,saved);}
+    }
     static void CheckPlayerRowsAppend(string game){
         string path=Engine.Source(game,"MPList.lua");
         byte[] before=File.ReadAllBytes(path);
@@ -177,6 +200,7 @@ class Tests {
         Assert(Engine.CanAttachInGame("-- relocated\n"+world),"InGame screen");
         string players=File.ReadAllText(Engine.Source(other,"MPList.lua"));
         CheckPlayerRowsAppend(other);
+        CheckCityState(other);
         Assert(Engine.CanAttachPlayerRows("-- relocated\n"+players) &&
             !Engine.CanAttachPlayerRows(players+"\n"+players) &&
             !Engine.CanAttachPlayerRows(players.Replace("g_PlayerEntries","changed")) &&
@@ -218,7 +242,7 @@ class Tests {
         Put(receipt,File.ReadAllText(receipt)+new string('A',64)+" ..\\outside\n");
         Reject(()=>Engine.InspectRemoval(game,docs),"ownership");
         File.WriteAllBytes(receipt,goodReceipt);
-        string[] optional={"MPList.lua","InGame.lua"};
+        string[] optional={"MPList.lua","InGame.lua",Engine.CityStateScreen};
         foreach(string name in optional)File.AppendAllText(Engine.Source(game,name),"\nContextPtr:SetShutdown(other)");
         string retired=fresh.Location(Engine.DLC+@"\UI\MPList.lua");
         byte[] owned=File.ReadAllBytes(retired);

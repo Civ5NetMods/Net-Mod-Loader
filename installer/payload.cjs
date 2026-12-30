@@ -11,6 +11,7 @@ const panel=get('Panel.lua')
 const startup=get('Startup.lua'),bridge=get('Bridge.lua'),action=get('Action.lua');
 const items={
  'MPList.lua':fill(get('PlayerRows.lua'))+'\n',
+ 'CityStateDiploPopup.lua':fill(get('CityState.lua'))+'\n',
  'InGame.lua':'-- C5ML InGame\ndo\n'+fill(bridge).replaceAll('@KIND@','InGame')+'\n'+fill(get('InGame.lua'))+'\nend\n',
  action:fill(action).replace('@LIB@','[==[@CATALOG@]==]'),
  exit:fill(get('Exit.lua'))+'\n',

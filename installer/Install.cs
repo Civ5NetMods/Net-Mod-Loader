@@ -216,13 +216,14 @@ static partial class Engine {
             }
             foreach(string n in names){
                 if(p.Before[n]==null)continue;
-                bool optional=n==DLC+@"\UI\InGame.lua" || n==DLC+@"\UI\MPList.lua";
+                bool popup=n==DLC+@"\UI\"+CityStateScreen;
+                bool optional=popup || n==DLC+@"\UI\InGame.lua" || n==DLC+@"\UI\MPList.lua";
                 if(!legacy){
                     Owned(hashes.ContainsKey(n),p.Location(n));
                     if(removing || optional)Owned(Sha(p.Before[n])==hashes[n],p.Location(n));
                 }else if(optional){
                     Owned(Has(p,n,RegistryId(CatalogPath(p.Game))) &&
-                        Has(p,n,n.EndsWith("MPList.lua")?"slot.playerRows=g_PlayerEntries":"cmlWatchGame"),p.Location(n));
+                        Has(p,n,popup?"cmlCityStateRefresh":n.EndsWith("MPList.lua")?"slot.playerRows=g_PlayerEntries":"cmlWatchGame"),p.Location(n));
                 }
             }
         }else{

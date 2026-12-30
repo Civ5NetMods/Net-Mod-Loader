@@ -2,6 +2,27 @@
 using System.Text.RegularExpressions;
 
 static partial class Engine {
+// Expose the stock redraw only. Opening a new popup is a distinct event.
+internal static string AttachCityState(string s,string bridge){
+    if(s.Contains("cmlCityStateRefresh") || s.Contains("ContextPtr:SetShutdown"))return null;
+    const string handler=@"(?m)^[ \t]*function\s+OnGameDataDirty\s*\(\s*\)\s*"+
+        @"if\s*\(\s*ContextPtr:IsHidden\(\s*\)\s*\)\s*then\s+return;?\s+end\s*OnDisplay\(\s*\);\s*end\s*"+
+        @"(?<bind>Events\.SerialEventGameDataDirty\.Add\(\s*OnGameDataDirty\s*\);)";
+    // The operation passed to add-ons must only open the menu, never send a gift.
+    const string show=@"(?m)^[ \t]*function\s+OnGiveButtonClicked\s*\(\s*\)\s*"+
+        @"Controls\.GiveStack:SetHide\(\s*false\s*\);\s*Controls\.TakeStack:SetHide\(\s*true\s*\);\s*"+
+        @"Controls\.ButtonStack:SetHide\(\s*true\s*\);\s*PopulateGiftChoices\(\s*\);\s*end\s*"+
+        @"Controls\.GiveButton:RegisterCallback\(\s*Mouse\.eLClick\s*,\s*OnGiveButtonClicked\s*\);";
+    var match=Regex.Match(s,handler);
+    if(!match.Success || !Regex.IsMatch(s,show) ||
+       Regex.Matches(s,@"\bEvents\.SerialEventGameDataDirty\.Add\s*\(").Count!=1 ||
+       Regex.Matches(s,@"\blocal\s+g_iMinorCivID\s*=\s*-1\s*;").Count!=1 ||
+       Regex.Matches(s,@"\blocal\s+m_PopupInfo\s*=\s*nil\s*;").Count!=1)return null;
+    foreach(string name in new[]{"OnGameDataDirty","OnDisplay","OnGiveButtonClicked","PopulateGiftChoices"})
+        if(Regex.Matches(s,@"\bfunction\s+"+name+@"\s*\(").Count!=1)return null;
+    var bind=match.Groups["bind"];
+    return s.Remove(bind.Index,bind.Length).Insert(bind.Index,bridge);
+}
 internal static bool CanAttachPlayerRows(string s){
     if(s.Contains("C5ML player rows") || s.Contains("ContextPtr:SetShutdown"))return false;
     var entries=Regex.Matches(s,@"(?m)^[ \t]*local\s+g_PlayerEntries\s*=\s*\{\s*\}\s*;");

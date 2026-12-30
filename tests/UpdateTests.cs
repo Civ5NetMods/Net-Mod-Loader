@@ -421,7 +421,7 @@ static class UpdateTests {
                 UseShellExecute=false,CreateNoWindow=true},p=>{}));
             Console.WriteLine("PASS slow setup, "+count+" intermediate values before exit, verification, silent and failed setup");
         }
-        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua","StagingRoom.lua","InGame.lua","MPList.lua"})
+        foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua","StagingRoom.lua","InGame.lua","MPList.lua",Engine.CityStateScreen})
             File.Copy(target.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
         var removal=Engine.Inspect(other,docs);
         string backup=Engine.CreateBackup(removal,backups);
