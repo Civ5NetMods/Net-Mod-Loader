@@ -345,7 +345,7 @@ static partial class Worker {
         CheckGames(game.Id);
         string docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         if(String.IsNullOrEmpty(docs))throw new IOException();
-        var plan=Engine.Inspect(Path.GetDirectoryName(game.MainModule.FileName),
+        var plan=Engine.InspectRemoval(Path.GetDirectoryName(game.MainModule.FileName),
             Path.Combine(docs,@"My Games\Sid Meier's Civilization 5"));
         if(plan.Version!=Engine.Release || plan.Before[WorkerFile]==null ||
             !plan.Before[WorkerFile].SequenceEqual(File.ReadAllBytes(typeof(Worker).Assembly.Location)))

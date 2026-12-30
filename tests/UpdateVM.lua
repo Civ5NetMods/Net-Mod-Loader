@@ -174,7 +174,7 @@ local function run(ru,offline,mode,language)
                 end
                 local rows={}
                 for i=0,#slot.order do
-                    local state=i==1 and 2 or 1
+                    local state=(i==1 or i==6 and mode=="hidden") and 2 or 1
                     if (mode=="count" or mode=="loader") and i==0 then state=2 end
                     if mode=="count" and i==6 then state=3 end
                     if mode=="refresh" then state=p==1 and (i==1 and 9 or 1) or (i<2 and 2 or 1) end
@@ -456,6 +456,30 @@ local function run(ru,offline,mode,language)
             Controls.C5MLOpen.click()
         end
         tick()
+        if mode=="hidden" or mode=="drain" then
+            local e=slot.items.HostGuard
+            slot.live=true
+            e.enabled,e.state,e.module=true,"ready",{}
+            local stops,opens=0,0
+            local function stop()stops=stops+1;return stops<45 and 0 or 1 end
+            e.stop=stop
+            e.reopen=function()opens=opens+1;return {},stop end
+            press("ModUpdate1")
+            if mode=="hidden" then
+                press("ModUpdate6");press("Close")
+                for i=1,10 do tick() end
+                assert(table.concat(calls,","):find("6:3",1,true) and stops==0)
+                return
+            end
+            for i=1,42 do tick() end
+            local s=slot.queue.states[slot.order[1]]
+            assert(s.job and not s.job.live and e.state=="stopping")
+            if ru then press("Undo") end
+            for i=1,10 do tick() end
+            if not ru then press("Undo") end
+            assert(not s.job and e.state=="ready" and e.enabled and opens==1 and stops==45)
+            return
+        end
         if mode=="inventory" then
             local function change(list)
                 press("Close")
@@ -559,6 +583,7 @@ local function run(ru,offline,mode,language)
             assert(Controls.C5MLState2.text==missing)
             tick()
             assert(Controls.C5MLModUpdate2.hidden and Controls.C5MLModStatus2.text==(ru and "Установка…" or "Installing…"))
+            assert(Controls.C5MLClose.disabled and slot.prepareExit()=="busy" and not slot.queue.exiting)
             for i=1,12 do tick() end
             assert(Controls.C5MLState1.text==inactive and Controls.C5MLState2.text==inactive)
             assert(Controls.C5MLState1.color=="Gold_Medal" and Controls.C5MLState2.color=="Gold_Medal")
@@ -701,6 +726,8 @@ end
 run(false,false,"install","de_DE")
 run(true,false,"current","ru-RU")
 for _,ru in ipairs({true,false}) do
+    run(ru,false,"hidden")
+    run(ru,false,"drain")
     run(ru,false,"hookChoice")
     run(ru,true,"gameExit")
     run(ru,true,"gameQueue")

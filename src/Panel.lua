@@ -158,7 +158,16 @@ local function bind()
         for _,spec in ipairs(installed) do
             local e=entry(spec)
             if e.state=="stopping" then
-                stopManaged(spec,e)
+                if e.rollback then
+                    rollbackActivation(e,e.rollback)
+                else
+                    stopManaged(spec,e)
+                    if e.state=="off" and e.resumeAfterStop then
+                        e.resumeAfterStop=nil
+                        e.enabled=true
+                        openManaged(e)
+                    end
+                end
                 if e.state~="stopping" then changed=true end
             end
         end

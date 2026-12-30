@@ -60,7 +60,7 @@
     local function at(i) return states[catalog[i]] end
     local function hasUpdate(s) return s.state==2 or s.state==3 end
     local function removing(s) return s.job and s.job.op~=4 end
-    applying=function() return q.active and q.active.live or false end
+    applying=function() return q.active and (q.active.live or q.active.installing) or false end
     local function canLive(s)
         if not session or not session.live or session.status~="done" or s.spec==loader or s.spec.offer then return false end
         local e=entry(s.spec)
@@ -506,9 +506,10 @@
         if q.active or closing() then return end
         started=true
         local first
+        local canApply=visible and not details and not conflicts.choice
         for _,s in pairs(states) do
             local j=s.job
-            if j and not j.failed and (j.live or j.op==4 and not j.ready) and
+            if j and not j.failed and ((canApply and j.live) or (j.op==4 and not j.ready)) and
                 (not first or j.serial<first.job.serial) then first=s end
         end
         if q.refresh or ((q.initial or q.revalidate or q.rescan) and not first) then
@@ -523,7 +524,7 @@
             poll(op)
         elseif first and first.job.live and (first.job.op==5 or first.job.ready) then
             -- Never stop a running mod from another menu or while entering a room.
-            if visible and not details and not conflicts.choice then beginLive(first) end
+            beginLive(first)
         elseif first then
             q.active={target=first.spec.target,item=first,job=first.job}
             poll(3)

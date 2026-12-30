@@ -104,7 +104,10 @@ sealed class Setup {
     void ShowPlan(Plan p){
         plan=p;
         Show("Remove",p.Version!=null);
-        if(p.Mode==Mode.Install){
+        if(p.Mode==Mode.Remove){
+            Message(UiText.Version+p.Version,p.BuildError,"#E8BE76");
+            ActionButton(UiText.Close,Window.Close);
+        }else if(p.Mode==Mode.Install){
             Message(UiText.Found,UiText.InstallHint);
             ActionButton(UiText.Install,()=>Run(Mode.Install));
         }else if(p.Healthy){
@@ -200,8 +203,8 @@ sealed class Setup {
                 return;
             }
             Engine.Apply(shown,mode,backup,i=>Window.Dispatcher.Invoke(new Action(()=>bar.Value=i)),preparedBackup);
-            var result=Engine.Inspect(shown.Game,profile);
-            if(mode==Mode.Remove?result.Version!=null:!result.Healthy)
+            // Apply already verified every removal target, including shared files.
+            if(mode!=Mode.Remove && !Engine.Inspect(shown.Game,profile).Healthy)
                 throw new SetupProblem(UiText.CheckState);
         }).ContinueWith(t=>{
             if(t.IsFaulted){Failure(t.Exception.InnerException,false);return;}

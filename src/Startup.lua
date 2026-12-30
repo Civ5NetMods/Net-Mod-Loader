@@ -54,6 +54,20 @@ local function openManaged(e)
     e.module,e.stop,e.state,e.enabled,e.next,e.cold=api,stop,"ready",true,nil,nil
     return true
 end
+-- An activation can fail after the helper opened a managed DLL. Keep its
+-- generation-specific stop handle until outstanding calls have drained.
+local function rollbackActivation(e,reason)
+    e.module,e.locked,e.state=nil,true,reason
+    if not e.stop then return end
+    local ok,code=pcall(e.stop)
+    if ok and code==1 then
+        e.stop,e.rollback=nil,nil
+    elseif ok and (code==0 or code==-2 or code==-1) then
+        e.rollback,e.state=reason,"stopping"
+    else
+        e.state="error"
+    end
+end
 -- The shared Action.lua stays identical across game installations. The current
 -- catalog supplies a short-lived controller for its own verified target only.
 local function prepareController(slot,e,spec)
@@ -113,9 +127,9 @@ local function activateNew(slot,wanted)
         if not spec or staged[id] or spec.version~=version or spec.target~=target or problem then
             return {enabled=false}
         end
-        local item={enabled=true,state="pending"}
-        prepareController(slot,item,spec)
+        local item={id=id,enabled=true,state="pending"}
         staged[id]=item
+        prepareController(slot,item,spec)
         return item
     end
     local ok,result=pcall(activate,slot)
@@ -126,7 +140,7 @@ local function activateNew(slot,wanted)
         local item=staged[id]
         if item then
             if result~="done" or item.state=="pending" then
-                item={enabled=true,locked=true,state=result=="done" and "handoff" or result}
+                rollbackActivation(item,result=="done" and "handoff" or result)
             end
             slot.items[id]=item
             log("activation "..id.."="..item.state)
@@ -158,9 +172,9 @@ local function start()
         local ok,on=pcall(preference,dbOK and db or nil,spec)
         local entry={id=id,enabled=ok and on or false,locked=problem~=nil or not ok,
                      state=problem or (not ok and "storage" or (on and "pending" or "off"))}
-        prepareController(slot,entry,spec)
         catalog[#catalog+1]=spec
         slot.items[id]=entry
+        prepareController(slot,entry,spec)
         return entry
     end
     local ok,result = pcall(activate,slot)
@@ -171,7 +185,7 @@ local function start()
     for _,spec in ipairs(catalog) do
         local entry = slot.items[spec.id]
         if entry.enabled and state ~= "done" then
-            entry.module,entry.state = nil,state
+            rollbackActivation(entry,state)
         elseif entry.state == "pending" then entry.state = "handoff"
         elseif entry.state=="off" and not entry.reopen and state=="done" and type(slot.update)=="function" then
             -- Disabled at launch: nothing has been initialized, so it is safe to

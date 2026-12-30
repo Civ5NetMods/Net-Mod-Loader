@@ -40,7 +40,7 @@ static class Handoff {
         backup=self.Substring(0,self.Length-suffix.Length);
         using(var parent=Process.GetProcessById(Int32.Parse(args[1])))
         using(var ready=EventWaitHandle.OpenExisting(@"Local\C5ML.Remove."+args[2])){
-            var plan=Engine.Inspect(Environment.CurrentDirectory,profile);
+            var plan=Engine.InspectRemoval(Environment.CurrentDirectory,profile);
             if(plan.Version==null || plan.Remaining.Count!=0 ||
                !String.Equals(parent.MainModule.FileName,plan.Location(Engine.WorkshopExe),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();

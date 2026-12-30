@@ -33,7 +33,7 @@ try{
   Write-ModuleRecord -Path $pkg -Id TestAddon -Name 'Test Addon' -Version $i -Method TestAddonVersion -Expected $i -Managed
  }
  $action=[IO.File]::ReadAllText("$root\src\Action.lua").Replace('@LIB@',"[==[$native\Reload.dll]==]")
- $startup=[IO.File]::ReadAllText("$root\src\Startup.lua").Replace('@PANEL@','published=session;activateAgain=activateNew')
+ $startup=[IO.File]::ReadAllText("$root\src\Startup.lua").Replace('@ID@','testaddon').Replace('@PANEL@','published=session;activateAgain=activateNew')
  $lua=@"
 local key="@KEY@"
 PopupPriority={}
@@ -72,7 +72,21 @@ local next=slot.items.TestAddon
 assert(next.state=="ready" and next.module.TestAddonVersion()==2,next.state)
 assert(retired.Ping()==nil and api.Ping()==nil and next.module.Ping()==1)
 assert(next.stop()==1)
-return "PASS managed DLL v1, close, reopen, reject unverified replacement, activate DLL v2, reject stale calls"
+local active=false
+Modding.GetActivatedMods=function()return active and {{ID="testaddon",Version=1}} or {} end
+local helper=Modding.ActivateSpecificMod
+Modding.ActivateSpecificMod=function(...)active=true;helper(...)end
+Modding.DeactivateMods=function()error("simulated cleanup failure")end
+local untouched={state="ready",stop=function()error("unrelated")end}
+slot.items.Other=untouched
+assert(activateAgain(slot,{TestAddon=m})=="cleanup")
+local failed=slot.items.TestAddon
+assert(failed.state=="cleanup" and failed.locked and not failed.stop and not failed.module)
+assert(slot.items.Other==untouched and untouched.state=="ready")
+collectgarbage("collect")
+local retry,close=slot.update(15,m.target).reopen()
+assert(retry and retry.TestAddonVersion()==2 and close()==1)
+return "PASS managed DLL v1, close, reopen, reject unverified replacement, activate DLL v2, reject stale calls, rollback cleanup failure"
 "@
  try{[PathVM]::Check($lua)}catch{$msg=$_.Exception.Message;throw $msg.Substring([Math]::Max(0,$msg.Length-260))}
 }finally{Pop-Location}

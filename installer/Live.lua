@@ -88,6 +88,8 @@
             if a.waits>=40 then
                 -- A long-running request or an external DLL reference may outlive
                 -- the menu. Leave the files untouched and allow normal exit.
+                -- The stop may finish after Undo has discarded the job.
+                e.resumeAfterStop=a.running and a.enabled
                 q.active,a.job.live,a.job.installing=nil,false,false
                 render()
             end

@@ -16,6 +16,7 @@ sealed class Plan {
     public string Game,Profile,Version;
     public Mode Mode;
     public bool Healthy,OtherChannel;
+    public string BuildError;
     internal bool RemovalPrepared;
     internal WorkshopSubscription.Result Subscription;
     public readonly Dictionary<string,byte[]> Remaining=new Dictionary<string,byte[]>();
@@ -25,6 +26,19 @@ sealed class Plan {
 
 static partial class Engine {
     const string Marker="C5ML-Setup/1\n";
+    const string Inventory="C5ML-Setup/2\n", ReceiptPath=DLC+"\\"+Receipt;
+    // Receipt data never supplies filesystem paths. Shared profile files are
+    // validated separately because another game can change their contents.
+    static IEnumerable<string> OwnedFiles(){
+        foreach(string name in new[]{Lib,"C5MLUpdate.exe",Pkg,"Action.lua",@"UI\C5MLToggle.dds",@"UI\C5MLPanel.dds"})
+            yield return DLC+"\\"+name;
+        foreach(string screen in Screens)yield return DLC+@"\UI\"+screen;
+    }
+    static byte[] InventoryBytes(Dictionary<string,byte[]> files){
+        var lines=OwnedFiles().Where(n=>files.ContainsKey(n) && files[n]!=null)
+            .Select(n=>Sha(files[n])+" "+n);
+        return Utf.GetBytes(Inventory+Release+"\n"+String.Join("\n",lines)+"\n");
+    }
     internal static void SafePath(string path){
         for(string p=path;!String.IsNullOrEmpty(p);p=Path.GetDirectoryName(p)){
             try{
@@ -178,27 +192,74 @@ static partial class Engine {
         string full=Path.GetFullPath(path);
         return full.Length>3?full.TrimEnd('\\'):full;
     }
-    public static Plan Inspect(string game,string profile){
+    static Plan ReadInstall(string game,string profile,bool removing){
         var p=new Plan{Game=Canonical(game),Profile=Canonical(profile),Before=new Dictionary<string,byte[]>(CI)};
-        Validate(p.Game);
-        p.After=Build(p.Game);
-        string receipt=DLC+"\\"+Receipt;
-        p.After[receipt]=Utf.GetBytes(Marker+Release+"\n");
-        foreach(string name in p.After.Keys)p.Before[name]=Read(p.Location(name));
-        bool managed=p.Before[receipt]!=null;
+        Check(LooksLikeGame(p.Game),UiText.WrongGame);
+        var names=OwnedFiles().ToArray();
+        foreach(string n in names.Concat(new[]{ReceiptPath,Helper+@"\Action.lua",Helper+"\\"+Info}))
+            p.Before[n]=Read(p.Location(n));
+        bool managed=p.Before[ReceiptPath]!=null;
         Version v=null;
         if(managed){
-            string body=Utf.GetString(p.Before[receipt]);
-            Owned(body.StartsWith(Marker,StringComparison.Ordinal) && Version.TryParse(body.Substring(Marker.Length).Trim(),out v),p.Location(receipt));
+            string body=Utf.GetString(p.Before[ReceiptPath]);
+            bool legacy=body.StartsWith(Marker,StringComparison.Ordinal);
+            string[] rows=body.TrimEnd('\n').Split('\n');
+            Owned((legacy && rows.Length==2 || body.StartsWith(Inventory,StringComparison.Ordinal) && rows.Length>2)
+                && Version.TryParse(rows[1],out v),p.Location(ReceiptPath));
             if(v>new Version(Release))throw new NewerLoaderException(v);
+            var hashes=new Dictionary<string,string>(CI);
+            if(!legacy)foreach(string row in rows.Skip(2)){
+                Owned(Regex.IsMatch(row,@"\A[A-F0-9]{64} .+\z"),p.Location(ReceiptPath));
+                string key=row.Substring(65);
+                Owned(names.Contains(key) && !hashes.ContainsKey(key),p.Location(ReceiptPath));
+                hashes.Add(key,row.Substring(0,64));
+            }
+            foreach(string n in names){
+                if(p.Before[n]==null)continue;
+                bool optional=n==DLC+@"\UI\InGame.lua" || n==DLC+@"\UI\MPList.lua";
+                if(!legacy){
+                    Owned(hashes.ContainsKey(n),p.Location(n));
+                    if(removing || optional)Owned(Sha(p.Before[n])==hashes[n],p.Location(n));
+                }else if(optional){
+                    Owned(Has(p,n,RegistryId(CatalogPath(p.Game))) &&
+                        Has(p,n,n.EndsWith("MPList.lua")?"slot.playerRows=g_PlayerEntries":"cmlWatchGame"),p.Location(n));
+                }
+            }
         }else{
-            Owned(!p.Before.Any(x=>x.Key.StartsWith(DLC) && x.Value!=null),p.Location(DLC));
+            // A pre-inventory setup could stop after its very first write.
+            foreach(string n in names)if(p.Before[n]!=null)
+                Owned(!removing && n==DLC+"\\"+Lib && Data["catalog"].Length>0 &&
+                    Same(p.Before[n],Data["catalog"]),p.Location(n));
         }
-        SharedHelper(p,managed);
         p.Version=managed?v.ToString():null;
         p.Mode=!managed?Mode.Install:v<new Version(Release)?Mode.Update:Mode.Repair;
         // Older receipts contain only a version. The generated menu records whether the catalog is enabled.
         if(managed)p.OtherChannel=Has(p,DLC+@"\UI\MainMenu.lua","local configured="+(String.IsNullOrEmpty(Channel.Repo)?"true":"false"));
+        return p;
+    }
+    internal static Plan InspectRemoval(string game,string profile){
+        var p=ReadInstall(game,profile,true);
+        Owned(p.Version!=null,p.Location(ReceiptPath));
+        p.Mode=Mode.Remove;
+        p.After=p.Before.Keys.ToDictionary(n=>n,n=>(byte[])null,CI);
+        SharedHelper(p,true);
+        return p;
+    }
+    public static Plan Inspect(string game,string profile){
+        var p=ReadInstall(game,profile,false);
+        try{
+            Validate(p.Game);
+            p.After=Build(p.Game);
+        }catch(Exception e){
+            if(p.Version==null || !(e is SetupProblem || e is IOException || e is UnauthorizedAccessException || e is System.Text.DecoderFallbackException))throw;
+            p=InspectRemoval(game,profile);
+            p.BuildError=UiText.Describe(e);
+            return p;
+        }
+        p.After[ReceiptPath]=InventoryBytes(p.After);
+        // A previously installed optional screen may no longer be eligible.
+        foreach(string n in p.Before.Keys)if(!p.After.ContainsKey(n))p.After[n]=null;
+        SharedHelper(p,p.Version!=null);
         p.Healthy=p.Mode==Mode.Repair && p.After.All(x=>Same(p.Before[x.Key],x.Value));
         return p;
     }
@@ -293,15 +354,16 @@ static partial class Engine {
 #else
                 Check(!Running(),UiText.CloseFirst);
 #endif
-                Plan p=Inspect(shown.Game,shown.Profile);
+                bool remove=mode==Mode.Remove;
+                Plan p=remove?InspectRemoval(shown.Game,shown.Profile):Inspect(shown.Game,shown.Profile);
                 if(mode==Mode.Remove){
                     PrepareRemoval(shown);
                     PrepareRemoval(p);
                 }
                 Check((mode==p.Mode || mode==Mode.Remove && p.Version!=null) &&
-                    p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) && p.After.All(x=>Same(x.Value,shown.After[x.Key])),
+                    p.Before.Count==shown.Before.Count && p.Before.All(x=>shown.Before.ContainsKey(x.Key) && Same(x.Value,shown.Before[x.Key])) &&
+                    (remove || p.After.All(x=>Same(x.Value,shown.After[x.Key]))),
                     UiText.FilesChanged);
-                bool remove=mode==Mode.Remove;
                 WorkshopUpdate workshop=null;
                 const string info=Helper+@"\NetModLoaderSetup.modinfo";
                 if(mode==Mode.Update){
@@ -317,7 +379,9 @@ static partial class Engine {
                     VerifyBackup(p,backups,backup);
                 }
                 Func<string,byte[]> target=n=>!remove?p.After[n]:p.Remaining.ContainsKey(n)?p.Remaining[n]:null;
-                var keys=p.After.Keys.OrderBy(n=>n.EndsWith(Receipt)?1:0).ToArray();
+                // First install records ownership before any payload. Uninstall
+                // keeps that record until all other files have been removed.
+                var keys=p.After.Keys.OrderBy(n=>n==ReceiptPath?(mode==Mode.Install?-1:1):0).ToArray();
                 try{
                     if(backup==null && p.Before.Values.Any(b=>b!=null))backup=CreateBackup(p,backups);
                     int i=0;
