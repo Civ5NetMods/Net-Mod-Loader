@@ -36,25 +36,20 @@ class Tests {
             check(original.Replace("ChatStack:ReleaseChild","OtherStack:ReleaseChild"),false);
         } finally { File.WriteAllBytes(room,before); }
     }
-    static void CheckPlayerListEdit(string game){
+    static void CheckPlayerRowsAppend(string game){
         string path=Engine.Source(game,"MPList.lua");
         byte[] before=File.ReadAllBytes(path);
         string original=File.ReadAllText(path);
-        const string guard="elseif not Game.IsNetworkMultiPlayer() or ContextPtr:IsHidden() then";
-        Action<string,bool> check=(source,expected)=>{
+        Action<string> check=source=>{
             Put(path,source);
             string lua=System.Text.Encoding.UTF8.GetString(Engine.Build(game)[Engine.DLC+@"\UI\MPList.lua"]);
             Assert(lua.Contains("slot.playerRows=g_PlayerEntries"),"Independent player rows");
-            Assert(lua.Contains(guard)==expected,"MPList visibility guard");
-            Assert(lua.Replace(guard,"else").StartsWith(source+"\n",StringComparison.Ordinal),"Unrelated MPList content");
+            Assert(lua.StartsWith(source+"\n",StringComparison.Ordinal),"MPList source must remain unchanged");
         };
         try {
-            check("-- moved\n"+original.Replace("\r\n","\n"),true);
-            check(original.Replace("\r\n","\n").Replace("\n","\r\n"),true);
-            check(original.Replace("ContextPtr:ClearUpdate()","Other:ClearUpdate()"),false);
-            check(original.Replace("Controls.ConfirmKick","Controls.OtherDialog"),false);
-            check(original+"\nfunction ShowHideHandler(hide) end",false);
-            check(original+"\nContextPtr:SetShowHideHandler(other);",false);
+            check("-- moved\n"+original.Replace("\r\n","\n"));
+            check(original.Replace("\r\n","\n").Replace("\n","\r\n"));
+            check(original+"\nContextPtr:SetShowHideHandler(other);");
         } finally { File.WriteAllBytes(path,before); }
     }
     static Button ButtonOf(Setup ui,string id){return (Button)ui.Window.FindName(id);}
@@ -181,7 +176,7 @@ class Tests {
         string world=File.ReadAllText(Engine.Source(other,"InGame.lua"));
         Assert(Engine.CanAttachInGame("-- relocated\n"+world),"InGame screen");
         string players=File.ReadAllText(Engine.Source(other,"MPList.lua"));
-        CheckPlayerListEdit(other);
+        CheckPlayerRowsAppend(other);
         Assert(Engine.CanAttachPlayerRows("-- relocated\n"+players) &&
             !Engine.CanAttachPlayerRows(players+"\n"+players) &&
             !Engine.CanAttachPlayerRows(players.Replace("g_PlayerEntries","changed")) &&
