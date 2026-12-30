@@ -138,13 +138,27 @@ static partial class Worker {
         }
         return summary;
     }
-    static void RunSetup(string path,Plan plan,string backup){
-        Engine.VerifyBackup(plan,LoaderBackups,backup);
-        using(var setup=Process.Start(new ProcessStartInfo(path,"--queued-update "+Process.GetCurrentProcess().Id){
-            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=plan.Game})){
+    internal static void WaitForSetup(ProcessStartInfo start,Action<int> progress){
+        start.RedirectStandardOutput=true;
+        using(var setup=Process.Start(start)){
+            // Read while setup runs. Only its exit code confirms the update.
+            int previous=0;
+            string line;
+            while((line=setup.StandardOutput.ReadLine())!=null){
+                int value;
+                if(!line.StartsWith("C5ML ",StringComparison.Ordinal) ||
+                    !Int32.TryParse(line.Substring(5),out value) || value<=previous || value>100)continue;
+                previous=value;
+                progress(value);
+            }
             setup.WaitForExit();
             if(setup.ExitCode!=0)throw new SetupFileError(UiText.UpdateFailed);
         }
+    }
+    static void RunSetup(string path,Plan plan,string backup,Action<int> progress){
+        Engine.VerifyBackup(plan,LoaderBackups,backup);
+        WaitForSetup(new ProcessStartInfo(path,"--queued-update "+Process.GetCurrentProcess().Id){
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=plan.Game},progress);
     }
     internal static Summary ApplyQueue(Job[] jobs,Plan plan,string backup,string backups,string pin,
         Func<ReleaseFeed> source,Action<string,int> progress,Action check,
@@ -159,7 +173,7 @@ static partial class Worker {
         var warnings=new List<string>();
         var result=Execute(jobs,job=>{
             string label=(++n)+" / "+jobs.Length+"   "+job.Name;
-            progress(UiText.Checking+label,0);
+            progress(UiText.Checking+label,-1);
             check();
             ModulePackage package=job.Loader?null:new ModulePackage(job.Id,job.Installed,pin,plan.Profile);
             packages.Add(job,package);
@@ -180,7 +194,8 @@ static partial class Worker {
             if(state!=3)throw new InvalidDataException();
             updates.Add(job,u);
         },job=>{
-            progress(UiText.Applying+(++done)+" / "+jobs.Length+"   "+job.Name,0);
+            string label=(++done)+" / "+jobs.Length+"   "+job.Name;
+            progress(UiText.Applying+label,-1);
             check();
             ModulePackage package=packages[job];
             Action<Dictionary<string,byte[]>> write=files=>{
@@ -207,7 +222,11 @@ static partial class Worker {
             else{
                 var update=updates[job];
                 var entries=catalogs[job.Digest];
-                if(update.Run(4,job.Version,null,x=>{},path=>RunSetup(path,plan,backup),
+                Action<int> files=p=>{
+                    if(p==100)progress(UiText.Checking+label,-1);
+                    else progress(UiText.Applying+label+"   "+p+"%",p);
+                };
+                if(update.Run(4,job.Version,null,x=>{},path=>RunSetup(path,plan,backup,files),
                     package,write,entries)!=4)throw new InvalidDataException();
                 if(job.Subscribe && !job.Loader && job.Installed==0 && subscribe!=null &&
                    subscribe(VersionCatalog.Publication(entries,job.Id))==WorkshopSubscription.Result.Unknown)warnings.Add(job.Name);
@@ -228,19 +247,26 @@ static partial class Worker {
             }
         }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
     }
+    internal static void ShowProgress(ProgressBar bar,int percent){
+        // Unknown duration (preparation, legacy setup or final verification).
+        var style=percent<0?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
+        if(bar.Style!=style)bar.Style=style;
+        if(percent>=0)bar.Value=percent;
+    }
     static void RunWindow(Job[] jobs,Plan plan,string backup,bool ru,int downloader){
         Engine.Russian=ru;
         Application.EnableVisualStyles();
         using(var form=new Form{Text="Net Mod Loader",Width=500,Height=166,ControlBox=false,
             FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterScreen}){
             var label=new Label{Left=20,Top=16,Width=450,Height=25,AutoEllipsis=true};
-            var bar=new ProgressBar{Left=20,Top=48,Width=442,Height=18};
+            var bar=new ProgressBar{Left=20,Top=48,Width=442,Height=18,MarqueeAnimationSpeed=25};
+            ShowProgress(bar,-1);
             var hint=new Label{Left=20,Top=82,Width=450,Height=36,
                 Text=UiText.Wait};
             form.Controls.AddRange(new Control[]{label,bar,hint});
             bool finished=false;
             form.FormClosing+=(s,e)=>{if(!finished&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
-            Action<string,int> progress=(s,p)=>form.BeginInvoke(new Action(()=>{label.Text=s;bar.Value=p;}));
+            Action<string,int> progress=(s,p)=>form.BeginInvoke(new Action(()=>{label.Text=s;ShowProgress(bar,p);}));
             form.Shown+=async (sender,args)=>{
                 try{
                     label.Text=UiText.Preparing;

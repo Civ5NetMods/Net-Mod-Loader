@@ -324,11 +324,15 @@ static partial class Engine {
     }
     static byte[] Locations(Plan p){return Utf.GetBytes(p.Game+"\r\n"+p.Profile+"\r\n");}
     internal static string CreateBackup(Plan p,string backups){
+        return WriteBackup(p,backups,null);
+    }
+    static string WriteBackup(Plan p,string backups,Action copied){
         string backup=Path.Combine(backups,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
         foreach(var x in p.Before.Where(x=>x.Value!=null)){
             string saved=Path.Combine(backup,x.Key);
             WriteFile(saved,x.Value,null);
             if(!Same(Read(saved),x.Value))throw new IOException(saved);
+            if(copied!=null)copied();
         }
         WriteFile(Path.Combine(backup,"locations.txt"),Locations(p),null);
         return backup;
@@ -383,16 +387,23 @@ static partial class Engine {
                 // keeps that record until all other files have been removed.
                 var keys=p.After.Keys.OrderBy(n=>n==ReceiptPath?(mode==Mode.Install?-1:1):0).ToArray();
                 try{
-                    if(backup==null && p.Before.Values.Any(b=>b!=null))backup=CreateBackup(p,backups);
-                    int i=0;
+                    // Count checked backup copies, application and read-back.
+                    // A cache hit or an unchanged file still requires verification.
+                    int copies=backup==null?p.Before.Values.Count(b=>b!=null):0;
+                    int finished=0,total=copies+2*keys.Length;
+                    Action step=()=>{if(progress!=null)progress(++finished*100/total);};
+                    if(copies>0)backup=WriteBackup(p,backups,step);
                     foreach(string name in keys){
                         byte[] bytes=target(name);
                         if(!Same(bytes,p.Before[name])){
                             WriteFile(p.Location(name),bytes,p.Before[name]);done.Push(name);
                         }
-                        if(progress!=null)progress(++i*100/keys.Length);
+                        step();
                     }
-                    foreach(string n in keys)if(!Same(Read(p.Location(n)),target(n)))throw new IOException(p.Location(n));
+                    foreach(string n in keys){
+                        if(!Same(Read(p.Location(n)),target(n)))throw new IOException(p.Location(n));
+                        step();
+                    }
                     if(workshop!=null)workshop.Commit();
                     if(remove){
                         Cleanup(folders.Take(3));

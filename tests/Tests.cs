@@ -112,7 +112,8 @@ class Tests {
     }
     [STAThread] public static int Main(string[] args){
         if(args.Length==2&&args[0]=="--fixture-exit")return Int32.Parse(args[1]);
-        if(args.Length>0 && (args[0]=="--fixture-wait" || args[0]=="--update" || args[0]=="--fixture-remove" || args[0]=="--remove-copy"))return UpdateTests.Child(args);
+        if(args.Length>0 && (args[0]=="--fixture-wait" || args[0]=="--update" || args[0]=="--fixture-remove" ||
+            args[0]=="--remove-copy" || args[0]=="--fixture-progress"))return UpdateTests.Child(args);
         try{Test(args);return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
     static void Test(string[] args){

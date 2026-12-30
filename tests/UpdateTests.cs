@@ -26,6 +26,21 @@ static class UpdateTests {
             }
             using(var gate=EventWaitHandle.OpenExisting(token+args[0])){
                 if(args[0]=="--fixture-wait")return gate.WaitOne(25000)?0:2;
+                if(args[0]=="--fixture-progress"){
+                    var plan=Engine.Inspect(Environment.GetEnvironmentVariable("C5ML_FIXTURE_DIR"),
+                        Environment.GetEnvironmentVariable("C5ML_FIXTURE_DOCS"));
+                    bool waiting=true;
+                    Handoff.Finish(plan,Environment.GetEnvironmentVariable("C5ML_FIXTURE_BACKUP"),()=>true,p=>{
+                        Handoff.ReportProgress(p);
+                        // The parent must receive an intermediate value before setup can finish.
+                        if(waiting && p>=10){
+                            Check(gate.WaitOne(5000),"progress buffered until exit");
+                            waiting=false;
+                        }
+                        Thread.Sleep(12);
+                    });
+                    return 0;
+                }
                 using(var game=Process.GetProcessById(Int32.Parse(args[1])))
                 using(var ready=EventWaitHandle.OpenExisting(@"Local\C5ML.Setup."+args[2])){
                     Handoff.ApplyTo(game,ready,Environment.GetEnvironmentVariable("C5ML_FIXTURE_DIR"),
@@ -380,6 +395,32 @@ static class UpdateTests {
             Console.WriteLine("PASS Workshop installer refresh, ownership, MD5, rollback and cache cleanup");
         }
         Check(Engine.Inspect(other,docs).Healthy && Engine.Inspect(game,docs).Healthy,"both installations healthy");
+        File.WriteAllText(receipt,fixture);
+        using(var gate=new EventWaitHandle(false,EventResetMode.AutoReset,Environment.GetEnvironmentVariable("C5ML_FIXTURE")+"--fixture-progress"))
+        using(var bar=new System.Windows.Forms.ProgressBar()){
+            Worker.ShowProgress(bar,-1);
+            Check(bar.Style==System.Windows.Forms.ProgressBarStyle.Marquee,"activity while preparing");
+            int previous=0,count=0;
+            string self=typeof(UpdateTests).Assembly.Location;
+            Worker.WaitForSetup(new ProcessStartInfo(self,"--fixture-progress"){UseShellExecute=false,CreateNoWindow=true},p=>{
+                Check(p>previous && p<=100,"ordered progress");
+                previous=p;
+                if(p==100){Worker.ShowProgress(bar,-1);return;}
+                Worker.ShowProgress(bar,p);
+                Check(bar.Style==System.Windows.Forms.ProgressBarStyle.Continuous && bar.Value==p,"install progress");
+                if(p>=10)gate.Set();
+                count++;
+            });
+            Check(previous==100 && count>10 && bar.Style==System.Windows.Forms.ProgressBarStyle.Marquee &&
+                Engine.Inspect(other,docs).Healthy,"verified update after file progress");
+            Worker.ShowProgress(bar,100);
+            Check(bar.Value==100,"completed progress");
+            Worker.WaitForSetup(new ProcessStartInfo(self,"--fixture-exit 0"){UseShellExecute=false,CreateNoWindow=true},
+                p=>{throw new Exception("legacy setup emitted progress");});
+            Reject<SetupFileError>(()=>Worker.WaitForSetup(new ProcessStartInfo(self,"--fixture-exit 1"){
+                UseShellExecute=false,CreateNoWindow=true},p=>{}));
+            Console.WriteLine("PASS slow setup, "+count+" intermediate values before exit, verification, silent and failed setup");
+        }
         foreach(string name in new[]{"MainMenu.lua","MainMenu.xml","ExitConfirm.lua","GameMenu.lua","InstalledPanel.lua","StagingRoom.lua","InGame.lua","MPList.lua"})
             File.Copy(target.Location(Engine.DLC+@"\UI\"+name),Path.Combine(output,"helper-tests",name),true);
         var removal=Engine.Inspect(other,docs);

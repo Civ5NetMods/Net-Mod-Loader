@@ -54,16 +54,21 @@ static class Handoff {
             return plan;
         }
     }
-    public static void Finish(Plan plan,string backup,Func<bool> wait) {
+    public static void Finish(Plan plan,string backup,Func<bool> wait,Action<int> progress=null) {
         if(plan.Mode!=Mode.Update)throw new SetupProblem(UiText.NotApplicable);
         if(!wait())throw new TimeoutException(UiText.UpdateTimeout);
-        Engine.Apply(plan,Mode.Update,backup,null);
+        Engine.Apply(plan,Mode.Update,backup,progress);
         if(!Engine.Inspect(plan.Game,plan.Profile).Healthy)throw new SetupFileError(UiText.CheckInstall);
     }
     internal static void ApplyTo(Process game,EventWaitHandle ready,string dir,string profile,string backup){
         var plan=Engine.Inspect(dir,profile);
         if(game.Handle==IntPtr.Zero)throw new InvalidOperationException();
         Finish(plan,backup,delegate{ready.Set();return game.WaitForExit(120000)&&game.ExitCode==0;});
+    }
+    // Older workers have no progress pipe. A missing reader must never abort a file transaction.
+    internal static void ReportProgress(int value){
+        try{Console.WriteLine("C5ML "+value);}
+        catch(IOException){}
     }
     // The queue worker runs from a verified backup, outside the installation it replaces.
     static void Queued(int pid,string profile){
@@ -80,7 +85,7 @@ static class Handoff {
             if(saved.Length!=2||!String.Equals(dir,saved[0],StringComparison.OrdinalIgnoreCase)||
                 !String.Equals(profile,saved[1],StringComparison.OrdinalIgnoreCase)||
                 !File.ReadAllBytes(copy).SequenceEqual(File.ReadAllBytes(dir+suffix)))throw new InvalidDataException();
-            Finish(Engine.Inspect(dir,profile),root,()=>true);
+            Finish(Engine.Inspect(dir,profile),root,()=>true,ReportProgress);
         }
     }
     public static void Run(string[] args,string profile){
