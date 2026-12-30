@@ -110,7 +110,7 @@ local function bind()
                 bindRow(i,row)
             end
             row.C5MLRow:SetHide(false)
-            showIcon(row,spec.icon)
+            showIcon(row,spec.icon or spec.catalogIcon)
             row.C5MLName:SetText(spec.name)
             row.C5MLName:SetToolTipString(spec.name)
             if not spec.offer then

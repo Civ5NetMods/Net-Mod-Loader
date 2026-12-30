@@ -353,6 +353,7 @@
             local old=installed[i]
             local current=seen[old.id]
             old.icon=current and current.version==old.version and current.icon or nil
+            if not current or current.version~=old.version or current.problem or old.icon then old.catalogIcon=nil end
             if current then
                 old.workshop=current.workshop
                 if current.version==old.version and current.releaseVersion then old.releaseVersion=current.releaseVersion end
@@ -455,6 +456,9 @@
             for spec,item in pairs(states) do
                 if item.managed then
                     local row=x.items and x.items[spec.target]
+                    if not spec.offer and x.state==1 then
+                        spec.catalogIcon=not spec.problem and not spec.icon and row and row.icon or nil
+                    end
                     if row and spec.id then q.seenProducts[spec.id]=true end
                     if row and row.workshop~=nil then spec.workshop=row.workshop==1 end
                     item.state=row and row.state or (x.state==7 and 7 or 5)
@@ -508,7 +512,8 @@
                 (not first or j.serial<first.job.serial) then first=s end
         end
         if q.refresh or ((q.initial or q.revalidate or q.rescan) and not first) then
-            if q.refresh then discover() end
+            -- The automatic check may run before the panel is opened.
+            if q.refresh or (q.initial and not q.inventory) then discover() end
             -- A check covers all changes known at launch. Changes observed
             -- while it runs need only another comparison against its result.
             local op=q.initial and 1 or (q.refresh or q.revalidate) and 2 or rescan

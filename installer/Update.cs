@@ -398,6 +398,7 @@ static partial class Worker {
         }
         view.Write(4144,total-count);
         var icons=new OfferIcons(feed,pin);
+        var requested=new HashSet<string>(StringComparer.Ordinal);
         int missing=0;
         for(int i=0;i<total;i++){
             int offset=Header+i*Stride;
@@ -414,14 +415,16 @@ static partial class Worker {
             // release for reinstall, without relabeling the installed build.
             bool ahead=installed>0 && state==1 && Int32.Parse(entries[id].version)<installed;
             if(ahead)Show(view,offset,entries[id]);
-            if(i>=count){
+            // Byte 4173 follows the result flag and the 32-byte icon digest.
+            ReleaseInfo iconEntry;
+            if(i>0 && (i>=count || view.ReadByte(offset+4173)==1) && entries.TryGetValue(id,out iconEntry)){
                 bool fetch;
-                OfferIcons.Put(view,offset,icons.Resolve(entries[id],out fetch));
-                if(fetch){
+                OfferIcons.Put(view,offset,icons.Resolve(iconEntry,out fetch));
+                if(fetch && requested.Add(id)){
                     // Batch operations reserve the first 4 KiB for 128 fixed-width IDs.
                     Put(view,missing++*32,id.PadRight(31,'\0'));
                 }
-            }
+            }else OfferIcons.Put(view,offset,null);
             view.Write(offset+4136,ahead?1:0);
             view.Write(offset+4096,state);
         }

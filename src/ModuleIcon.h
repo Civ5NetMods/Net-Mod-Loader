@@ -83,15 +83,16 @@ static int iconCache(Crypto *c,const B *digest,int remote){
     CloseHandle(h);
     return valid;
 }
-static void displayIconPath(VM *L){
+static int displayIconPath(VM *L){
     // Called after the display fields have been read. The listing never exposes base.
     if(!narrow(iconPath)){
         U n=GetShortPathNameW(iconPath,shortpath,LIMIT);
-        if(!n || n>=LIMIT || !narrow(shortpath))return;
+        if(!n || n>=LIMIT || !narrow(shortpath))return 0;
     }
     str(L,"icon",ascii);
+    return 1;
 }
-static void displayIcon(VM *L,Crypto *c,U length){
+static int displayIcon(VM *L,Crypto *c,U length){
     B digest[32];
-    if(iconRead(length) && iconVerify(c,digest) && iconCache(c,digest,0))displayIconPath(L);
+    return iconRead(length) && iconVerify(c,digest) && iconCache(c,digest,0) && displayIconPath(L);
 }

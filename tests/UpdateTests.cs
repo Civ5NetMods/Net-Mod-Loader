@@ -123,6 +123,23 @@ static class UpdateTests {
             view.Write(Worker.Header+Worker.Stride+4132,1);
             current=catalog(first);
             Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1 && view.ReadInt32(4232)==0,"installed mod does not download an icon");
+            int local=Worker.Header+Worker.Stride;
+            view.Write(local+4173,(byte)1);
+            response=art;
+            Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1 && view.ReadInt32(4232)==1 &&
+                view.ReadByte(local+4140)==0,"installed without a package icon");
+            int beforeDownload=requests;
+            Check(download()==1 && requests==beforeDownload+1,"installed fallback download");
+            view.Write(4140,2);
+            Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1 && view.ReadInt32(4232)==0 &&
+                view.ReadByte(local+4140)==1 && requests==beforeDownload+1,"installed fallback cache hit");
+            view.Write(local+4173,(byte)0);
+            Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1 && view.ReadByte(local+4140)==0,
+                "local icon takes priority again");
+            view.Write(local+4173,(byte)1);
+            current=catalog(null);
+            Check(Worker.CheckAll(view,feed,2,Engine.Release,pin)==1 && view.ReadInt32(4232)==0 &&
+                view.ReadByte(local+4140)==0,"installed without a catalog icon");
         }
         Console.WriteLine("PASS signed offer icons, cache and retry, update, shared fallback, null, legacy, malformed image, installed modules");
     }

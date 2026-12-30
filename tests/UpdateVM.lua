@@ -167,7 +167,7 @@ local function run(ru,offline,mode,language)
                 end
                 if mode=="cached" then
                     if #calls==2 then return {state=5,target=0} end
-                    local rows={[0]={state=1,version="0.9.9"},[1]={state=1,version=p==1 and "" or "1.0.6"},
+                    local rows={[0]={state=1,version="0.9.9"},[1]={state=1,version=p==1 and "" or "1.0.6",icon="catalog.dds"},
                         [129]={id="OtherMod",state=2,version="1.0.0"}}
                     if p==2 then rows[130]={id="NetSystemFixes",state=2,version="0.2.0"} end
                     return {state=1,target=0,cached=p==1 and 1 or 0,items=rows}
@@ -256,7 +256,8 @@ local function run(ru,offline,mode,language)
     assert(name=="Net Mod Loader" and Controls.C5MLLoaderVersion.text:match("^v%d+%.%d+%.%d+$") and not Controls.C5MLTitle.text:find("%d+%.%d+%.%d+"))
     assert(Controls.C5MLTitle.text==(ru and "Сетевые модификации от Civ5NetMods" or "Multiplayer Mods by Civ5NetMods"))
     if mode then
-        Controls.C5MLOpen.click()
+        local background=mode=="cached" and ru
+        if not background then Controls.C5MLOpen.click() end
         local tick=function()ContextPtr.tick(2) end
         local function press(name)
             local c=Controls["C5ML"..name]
@@ -449,7 +450,12 @@ local function run(ru,offline,mode,language)
             assert(closed==1 and table.concat(calls,",")=="0:1,1:5,2:5,1:7,0:8")
             return
         end
-        tick();tick()
+        tick()
+        if background then
+            assert(slot.queue.inventory and slot.queue.inventory.HostGuard)
+            Controls.C5MLOpen.click()
+        end
+        tick()
         if mode=="inventory" then
             local function change(list)
                 press("Close")
@@ -516,9 +522,13 @@ local function run(ru,offline,mode,language)
             assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.6" and calls[1]=="0:1")
             tick()
             assert(Controls.C5MLRefresh.disabled and calls[2]=="0:2")
+            assert(Controls.C5MLIcon1.texture=="catalog.dds" and Controls.C5MLIcon1.u==0)
             tick()
             assert(not Controls.C5MLRefresh.disabled and slot.queue.offers.OtherMod)
+            assert(Controls.C5MLIcon1.texture=="catalog.dds")
+            press("Close");additions[1].icon="package.dds";press("Open")
             press("Refresh");tick();tick()
+            assert(Controls.C5MLIcon1.texture=="package.dds" and Controls.C5MLIcon1.u==0)
             assert(#calls==3 and slot.queue.offers.NetSystemFixes and not Controls.C5MLRefresh.disabled)
             assert(Controls.C5MLName1.text=="Host Guard" and Controls.C5MLVersion1.text=="v1.0.6")
             return

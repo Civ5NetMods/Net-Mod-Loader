@@ -1,6 +1,6 @@
 // Installed targets come from signed records. Offers come from the verified release feed. Lua passes a
 // numeric handle, never a path, URL, command line or installation directory.
-typedef struct {char id[32],version[16]; U installed,state,present,pending,subscribe; char chosen[16],digest[64];} Target;
+typedef struct {char id[32],version[16]; U installed,state,present,pending,subscribe; char chosen[16],digest[64]; B needIcon;} Target;
 enum {HEADER=8192, STRIDE=4176, MAX_TARGETS=129};
 static Target targets[MAX_TARGETS*2-1];
 enum {SLOTS=MAX_TARGETS*2-1, JOB_SIZE=120};
@@ -34,6 +34,7 @@ static int installedProduct(const char *id){
     }
     return 0;
 }
+static void requestCatalogIcon(U t,int missing){targets[t].needIcon=(B)missing;}
 static U registerModule(U installed){
     U i,j;
     for(i=1;i<=targetCount;i++){
@@ -44,6 +45,7 @@ static U registerModule(U installed){
     if(i>=MAX_TARGETS)return 0;
     if(i>targetCount)targetCount=i;
     targets[i].state=0;
+    targets[i].needIcon=0;
     for(j=0;j<32;j++)targets[i].id[j]=(char)manifest[20+j];
     targets[i].installed=installed;
     return i;
@@ -147,6 +149,7 @@ static int launch(U op){
                 B *row=view+HEADER+count++*STRIDE;
                 for(i=0;i<32;i++)row[4100+i]=(B)targets[t].id[i];
                 for(i=0;i<4;i++)row[4132+i]=(B)(targets[t].installed>>(8*i));
+                row[4173]=targets[t].needIcon;
             }
             view[4140]=(B)count;
             if(rescan){
@@ -273,12 +276,12 @@ static void pushBatch(VM *L){
         if(t>=MAX_TARGETS){
             copyField(targets[t].id,32,offset+4100);
             str(L,"id",targets[t].id);
-            if(view[offset+4140]){
-                Crypto c={0,0};
-                if(BCryptOpenAlgorithmProvider(&c.hash,shaName,0,0)>=0){
-                    if(iconCache(&c,view+offset+4141,1))displayIconPath(L);
-                    BCryptCloseAlgorithmProvider(c.hash,0);
-                }
+        }
+        if(t && view[offset+4140] && (t>=MAX_TARGETS || targets[t].needIcon)){
+            Crypto c={0,0};
+            if(BCryptOpenAlgorithmProvider(&c.hash,shaName,0,0)>=0){
+                if(iconCache(&c,view+offset+4141,1))displayIconPath(L);
+                BCryptCloseAlgorithmProvider(c.hash,0);
             }
         }
         if(t)integer(L,"workshop",managedProduct(targets[t].id));

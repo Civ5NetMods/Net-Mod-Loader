@@ -117,6 +117,7 @@ static void str(VM *L,const char *k,const char *s){lua_pushstring(L,k);lua_pushs
 static void integer(VM *L,const char *k,U i){lua_pushstring(L,k);lua_pushinteger(L,(int)i);lua_rawset(L,-3);}
 #ifdef CML_UPDATES
 static U registerModule(U installed);
+static void requestCatalogIcon(U target,int missing);
 #ifdef CML_MANAGED
 static int rememberInstance(U,U,U);
 static int controller(VM *,U);
@@ -151,28 +152,29 @@ static int numericTag(U length,const char *tag,char *out,U components){
     }
     return found;
 }
-static void displayRelease(VM *L,U version,Crypto *icons){
+static int displayRelease(VM *L,U version,Crypto *icons){
     W id[32];U n=0;
     while(n<31 && manifest[20+n]){id[n]=manifest[20+n];n++;}
     id[n]=0;
-    if(!concat(full,folder,id,L".modinfo"))return;
+    if(!concat(full,folder,id,L".modinfo"))return 0;
     Handle h=file(full);
-    if(h==BAD)return;
+    if(h==BAD)return 0;
     int ok=ReadFile(h,data,sizeof data,&n,0);
     CloseHandle(h);
     char revision[11],release[15];
     if(!ok || n>=sizeof data || !numericTag(n,"ModuleVersion",revision,1) ||
-       !numericTag(n,"ReleaseVersion",release,3))return;
+       !numericTag(n,"ReleaseVersion",release,3))return 0;
     U i=0;
     while(revision[i])i++;
     while(i){
-        if((U)(revision[--i]-'0')!=version%10)return;
+        if((U)(revision[--i]-'0')!=version%10)return 0;
         version/=10;
     }
     if(!version){
         str(L,"releaseVersion",release);
-        if(icons)displayIcon(L,icons,n);
+        if(icons)return displayIcon(L,icons,n);
     }
+    return 0;
 }
 static int record(VM *L,Crypto *c,int listing){
     if(!signedRecord(c))return 0;
@@ -201,7 +203,12 @@ static int record(VM *L,Crypto *c,int listing){
     integer(L,"workshop",managedProduct((char*)manifest+20));
 #endif
     integer(L,"version",version);integer(L,"api",api);
-    displayRelease(L,version,listing && !why?c:0);
+    int hasIcon=displayRelease(L,version,listing && !why?c:0);
+#ifdef CML_UPDATES
+    if(listing && t)requestCatalogIcon(t,!why && !hasIcon);
+#else
+    (void)hasIcon;
+#endif
 #if !defined(CML_UPDATES) && !defined(CML_TEST)
     if(flags&16)why="api";
 #endif
